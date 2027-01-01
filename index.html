@@ -17,7 +17,9 @@ h2{font-size:15px;margin:24px 0 6px}
 #board{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:6px;background:#0c0d0f;border:1px solid var(--line);border-radius:14px;padding:12px;touch-action:none;user-select:none;-webkit-user-select:none}
 .pad{aspect-ratio:1;border:0;border-radius:6px;padding:0;font:600 11px/1.15 inherit;font-family:inherit;color:#fff;background:#222;text-shadow:0 1px 2px #000,0 0 3px #000;cursor:pointer;overflow:hidden;touch-action:none}
 .pad.round{border-radius:50%}
-#board:not(.solo) .solorow{display:none}
+#board:not(.solo) .solorow,#board.noside .side{display:none}
+#board.noside{grid-template-columns:repeat(9,minmax(0,1fr))}
+#msg{min-height:1.5em;margin:10px 0 0;color:var(--accent)}
 button.act{font:600 15px/1 inherit;font-family:inherit;padding:13px 18px;border:0;border-radius:8px;background:var(--accent);color:#201400;cursor:pointer;width:100%}
 button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 label{display:grid;grid-template-columns:88px minmax(0,1fr);align-items:center;gap:10px;margin:8px 0;color:var(--sub)}
@@ -39,6 +41,7 @@ button.sub{font:inherit;color:var(--text);background:var(--panel);border:1px sol
   <h1>런치패드 비트 메이커</h1>
   <p id="status" role="status">시작을 누르면 소리가 켜지고 런치패드와 건반을 찾습니다.</p>
   <div id="board"></div>
+  <p id="msg" role="status"></p>
   <h2>소리와 음량</h2>
   <div id="mixer"></div>
   <div class="row"><button class="sub" id="learn">런치키 노브·페이더 맞추기</button><button class="sub" id="skip" hidden>건너뛰기</button><span id="learnText" role="status"></span></div>
@@ -61,6 +64,14 @@ button.sub{font:inherit;color:var(--text);background:var(--panel);border:1px sol
     <li>다른 트랙에 계속 쌓으세요. 재생 중인 트랙을 누르면 음소거됩니다.</li>
     <li><b>지우기</b>를 누르고 트랙을 누르면 지워집니다.</li>
   </ol>
+  <h2>런치패드 프로 버튼</h2>
+  <ul>
+    <li>○: 첫 빈 트랙에 녹음, 다시 누르면 마무리</li>
+    <li>Session: 재생/정지, Click: 메트로놈, Undo: 되돌리기, Delete: 지우기</li>
+    <li>Solo: ▷로 고른 트랙만 듣기, Track Select: ▷로 트랙 음색 바꾸기</li>
+    <li>Volume·Pan·Sends: ▷로 트랙을 고르고 ▲▼로 조절</li>
+    <li>Record Arm: ▷를 녹음·음소거용으로 되돌리기</li>
+  </ul>
   <h2>런치키</h2>
   <ul><li>건반: 선택한 멜로디 음색으로 연주</li><li>드럼 모드 패드: 드럼 16종</li><li>서스테인 페달 지원, 연주는 모두 루프에 녹음됩니다.</li><li>노브 8개: 소리 조절</li><li>페이더 1~8: 트랙 음량, 9: 전체 음량</li></ul>
   <h2>컴퓨터 키보드</h2>
@@ -93,7 +104,7 @@ const emptyTrack=()=>({state:"empty",s0:0,len:16,ev:[]}); // empty | rec | play 
 const PARAMS=[["필터",1],["공명",0],["잔향",.3],["딜레이",0],["드럼 음량",.8],["베이스 음량",.8],["코드 음량",.8],["멜로디 음량",.8],
   ...Array.from({length:8},(_,i)=>["트랙 "+(i+1)+" 음량",.8])];
 const MASTER=PARAMS.length;
-const S={mix:PARAMS.map(p=>p[1]),cc:{},bpm:96,root:9,scale:0,sound:0,bars:2,quant:1,vol:70,oct:0,metro:true,tracks:Array.from({length:8},emptyTrack)};
+const S={mix:PARAMS.map(p=>p[1]),pan:Array(8).fill(0),send:Array(8).fill(.5),sel:0,cc:{},bpm:96,root:9,scale:0,sound:0,bars:2,quant:1,vol:70,oct:0,metro:true,tracks:Array.from({length:8},emptyTrack)};
 const KEY="launchpad-beat";
 try{
   const d=JSON.parse(localStorage.getItem(KEY));
@@ -108,6 +119,7 @@ function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
 
 /* ---------- 소리 ---------- */
 // out은 지금 만드는 소리가 나갈 곳. 트랙(8은 실시간 연주)과 악기별로 음량 노드가 따로 있다.
+let pans,sends; // 트랙별 좌우 위치와 잔향·딜레이로 보내는 양
 let ctx,master,wet,noiseBuf,filter,reverbGain,delay,delayGain,click,out,chans;
 const ZONES=["drum","bass","chord","melody"];
 const route=(track,z)=>{out=chans[track][ZONES.indexOf(z)]};
@@ -129,7 +141,12 @@ function initAudio(){
   const conv=ctx.createConvolver();conv.buffer=ir;wet.connect(conv).connect(reverbGain);
   delay=ctx.createDelay(2);wet.connect(delay).connect(delayGain);
   const fb=gainTo(delay);fb.gain.value=.4;delay.connect(fb);
-  chans=Array.from({length:9},()=>ZONES.map(()=>({dry:gainTo(filter),wet:gainTo(wet)})));
+  pans=Array.from({length:9},()=>{
+    // 모노 소리도 가운데에서 크기가 줄지 않도록 스테레오로 받는다
+    const n=new StereoPannerNode(ctx,{channelCount:2,channelCountMode:"explicit"});n.connect(filter);return n;
+  });
+  sends=pans.map(()=>gainTo(wet));
+  chans=pans.map((n,t)=>ZONES.map(()=>({dry:gainTo(n),wet:gainTo(sends[t])})));
   click={dry:master};
   applyVol();applyMix();
   return ctx.resume();
@@ -141,6 +158,7 @@ function applyMix(){
   const m=S.mix,lev=v=>Math.pow(v/.8,2);
   glide(filter.frequency,80*Math.pow(250,m[0]));glide(filter.Q,m[1]*18);
   glide(reverbGain.gain,m[2]);glide(delayGain.gain,m[3]*.8);
+  for(let t=0;t<8;t++){glide(pans[t].pan,S.pan[t]);glide(sends[t].gain,S.send[t]*2)}
   chans.forEach((row,t)=>row.forEach((ch,z)=>{
     const v=lev(m[4+z])*(t<8?lev(m[8+t]):1);
     glide(ch.dry.gain,v);glide(ch.wet.gain,v);
@@ -320,39 +338,90 @@ function pressTrack(i){
 /* ---------- 입력 (런치패드, 마우스, 키보드 공통) ---------- */
 // r=-1은 윗줄, c=8은 오른쪽 트랙, c=-1은 왼쪽, r=8은 맨 아랫줄, r=9는 프로 MK3에만 있는 솔로 줄
 const held=new Map();
-const TOP=["재생","메트로놈","템포 −","템포 ＋","음색","스케일","키","지우기"];
-function pressTop(c){
-  if(c===0)running?stopTransport():startTransport(0);
-  if(c===1)S.metro=!S.metro;
-  if(c===2)setBpm(S.bpm-2);
-  if(c===3)setBpm(S.bpm+2);
-  if(c===4)S.sound=(S.sound+1)%SOUNDS.length;
-  if(c===5)S.scale=(S.scale+1)%SCALES.length;
-  if(c===6)S.root=(S.root+1)%12;
-  if(c===7)clearing=!clearing;
-  syncUI();save();
+let mode="arm",undone=null,taps=[];
+function say(t){$("msg").textContent=t}
+const pct=v=>Math.round(v*100)+"%";
+// 아랫줄 버튼이 정하는 ▷ 버튼의 역할. 음량·위치·잔향에서는 ▷로 트랙을 고르고 ▲▼로 조절한다.
+const MODES={
+  arm:"▷ 버튼: 녹음, 음소거",
+  select:"▷ 버튼: 트랙 멜로디 음색 바꾸기",
+  solo:"▷ 버튼: 그 트랙만 듣기",
+  volume:"▷로 트랙을 고르고 ▲▼로 음량을 조절하세요",
+  pan:"▷로 트랙을 고르고 ▲▼로 좌우 위치를 조절하세요",
+  send:"▷로 트랙을 고르고 ▲▼로 잔향을 조절하세요"};
+const adjusting=()=>mode==="volume"||mode==="pan"||mode==="send";
+function setMode(m){mode=mode===m?"arm":m;say(MODES[mode])}
+function sayTrack(){
+  const i=S.sel,x=S.pan[i];
+  say("트랙 "+(i+1)+(mode==="volume"?" 음량 "+pct(S.mix[8+i]):mode==="send"?" 잔향 "+pct(S.send[i])
+    :" 위치 "+(x?(x<0?"왼쪽 ":"오른쪽 ")+pct(Math.abs(x)):"가운데")));
 }
-const LEFT=[...SOUNDS,"1마디","2마디","4마디","박자 보정"];
-function pressLeft(r){
-  if(r<4)S.sound=r;else if(r<7)S.bars=[1,2,4][r-4];else S.quant=S.quant?0:1;
-  syncUI();save();
+function upDown(d){
+  const i=S.sel,step=(v,by,lo)=>Math.min(1,Math.max(lo,+(v+d*by).toFixed(2)));
+  if(!adjusting()){S.oct=Math.min(2,Math.max(-2,S.oct+d));return say("멜로디 옥타브 "+(S.oct>0?"+":"")+S.oct)}
+  if(mode==="volume")setParam(8+i,step(S.mix[8+i],.05,0));
+  if(mode==="pan")S.pan[i]=step(S.pan[i],.2,-1);
+  if(mode==="send")S.send[i]=step(S.send[i],.1,0);
+  applyMix();sayTrack();
 }
-const BOTTOM=["되돌리기","전체 음소거","옥타브 −","옥타브 ＋","음량 −","음량 ＋","탭 템포","드럼 롤"];
-let undone=null,taps=[];
-function pressBottom(c){
-  if(c===0)undo();
-  if(c===1){
-    const on=S.tracks.some(t=>t.state==="play");
-    S.tracks.forEach(t=>{if(t.state===(on?"play":"mute"))t.state=on?"mute":"play"});
-  }
-  if(c===2)S.oct=Math.max(-2,S.oct-1);
-  if(c===3)S.oct=Math.min(2,S.oct+1);
-  if(c===4)S.vol=Math.max(0,S.vol-5);
-  if(c===5)S.vol=Math.min(100,S.vol+5);
-  if(c===6)tap();
-  if(c===7)roll=!roll;
-  applyVol();syncUI();save();
+function tempo(d){setBpm(S.bpm+d);say("템포 "+S.bpm)}
+const isMelody=e=>e.midi!==undefined||zone(e.r,e.c)==="melody";
+const trackSound=i=>{const e=S.tracks[i].ev.find(isMelody);return e?e.snd:-1};
+function nextTrackSound(i){
+  const n=trackSound(i);
+  if(n<0)return say("트랙 "+(i+1)+"에는 멜로디가 없어요");
+  const snd=(n+1)%SOUNDS.length;
+  S.tracks[i].ev.forEach(e=>{if(isMelody(e))e.snd=snd});
+  say("트랙 "+(i+1)+" 음색: "+SOUNDS[snd]);
 }
+function pressSide(i){
+  if(clearing||mode==="arm")return pressTrack(i);
+  if(mode==="select")nextTrackSound(i);
+  else if(mode==="solo")pressSolo(i);
+  else{S.sel=i;sayTrack()}
+  save();
+}
+// 녹음 중이면 마무리하고, 아니면 첫 빈 트랙에 녹음한다
+function quickRecord(){
+  let i=S.tracks.findIndex(t=>t.state==="rec");
+  if(i<0)i=S.tracks.findIndex(t=>t.state==="empty");
+  if(i<0)return say("빈 트랙이 없어요");
+  clearing=false;pressTrack(i);
+  if(S.tracks[i].state==="rec")say("트랙 "+(i+1)+" 녹음");
+}
+function toggleMuteAll(){
+  const on=S.tracks.some(t=>t.state==="play");
+  S.tracks.forEach(t=>{if(t.state===(on?"play":"mute"))t.state=on?"mute":"play"});
+}
+const lit=on=>on?C.amber:C.dim;
+// 버튼 기능: [화면 이름, 눌렀을 때, 색]
+const A={
+  play:["재생",()=>running?stopTransport():startTransport(0),(p)=>running?(mod(p,4)<1?C.hit:C.green):C.dim],
+  metro:["메트로놈",()=>{S.metro=!S.metro},()=>lit(S.metro)],
+  slower:["템포 −",()=>tempo(-2)],
+  faster:["템포 ＋",()=>tempo(2)],
+  sound:["음색",()=>{S.sound=(S.sound+1)%SOUNDS.length;say("음색: "+SOUNDS[S.sound])}],
+  scale:["스케일",()=>{S.scale=(S.scale+1)%SCALES.length;say("스케일: "+SCALES[S.scale].name)}],
+  key:["키",()=>{S.root=(S.root+1)%12;say("키: "+ROOTS[S.root])}],
+  clear:["지우기",()=>{clearing=!clearing;say(clearing?"지울 트랙의 ▷ 버튼을 누르세요":"")},(p,blink)=>clearing?(blink?C.red:C.off):C.dim],
+  up:["▲ 옥타브",()=>upDown(1),()=>lit(adjusting()||S.oct>0)],
+  down:["▼ 옥타브",()=>upDown(-1),()=>lit(adjusting()||S.oct<0)],
+  tap:["탭 템포",()=>{tap();say("템포 "+S.bpm)}],
+  undo:["되돌리기",()=>undo(),()=>lit(undone)],
+  quant:["박자 보정",()=>{S.quant=S.quant?0:1;say("박자 보정 "+(S.quant?"켜짐":"꺼짐"))},()=>lit(S.quant)],
+  roll:["드럼 롤",()=>{roll=!roll;say("드럼 롤 "+(roll?"켜짐":"꺼짐"))},()=>lit(roll)],
+  bars:["루프 길이",()=>{S.bars=S.bars===4?1:S.bars*2;say("루프 길이 "+S.bars+"마디")},()=>S.bars===1?C.dim:S.bars===2?C.amber:C.green],
+  rec:["녹음",()=>quickRecord(),()=>S.tracks.some(t=>t.state==="rec")?C.red:C.dim],
+  muteAll:["전체 음소거",()=>toggleMuteAll(),()=>lit(S.tracks.some(t=>t.state==="mute")&&!S.tracks.some(t=>t.state==="play"))],
+  stop:["전체 정지",()=>{stopTransport();roll=false}]};
+for(const[m,name]of Object.entries({arm:"트랙 녹음",select:"트랙 음색",solo:"솔로",volume:"트랙 음량",pan:"좌우 위치",send:"트랙 잔향"}))
+  A[m]=[name,()=>setMode(m),()=>mode!==m?C.dim:m==="arm"?C.red:C.amber];
+// 구형 런치패드 프로에 인쇄된 글자 순서에 맞춘 배치. 옆 버튼이 없는 모델은 TOP_BASIC을 쓴다.
+const TOP_PRO=["up","down","slower","faster","play","scale","sound","key"];
+const TOP_BASIC=["play","metro","slower","faster","sound","scale","key","clear"];
+const LEFT=["tap","metro","undo","clear","quant","roll","bars","rec"];
+const BOTTOM=["arm","select","muteAll","solo","volume","pan","send","stop"];
+const actionAt=(r,c)=>A[r<0?(model&&!model.side?TOP_BASIC:TOP_PRO)[c]:c<0?LEFT[r]:r===8?BOTTOM[c]:""];
 // 마지막에 녹음한 트랙을 지우고, 한 번 더 누르면 되살린다
 function undo(){
   if(undone){
@@ -387,10 +456,9 @@ function down(r,c,vel=.85){
   const k=r+","+c;
   if(!ctx||held.has(k))return;
   held.set(k,null);
-  if(r<0)return pressTop(c);
-  if(c===8)return pressTrack(r);
-  if(c<0)return pressLeft(r);
-  if(r===8)return pressBottom(c);
+  const a=actionAt(r,c);
+  if(a){a[1]();syncUI();return save()}
+  if(c===8)return pressSide(r);
   if(r===9)return pressSolo(c);
   const v=.3+.7*vel;
   const stop=soundPad(r,c,ctx.currentTime,v,S.sound);
@@ -496,7 +564,10 @@ function connect(){
     dev=null;setStatus((keyText&&keyText+". ")+"런치패드를 찾지 못했어요. USB를 꽂으면 자동으로 연결됩니다. 화면과 키보드로도 연주할 수 있어요.","warn");return;
   }
   const kind=$("model").value==="auto"?detect(ins[0].name):$("model").value;
-  model=MODELS[kind];dev={ins,outs};sent={};$("board").classList.toggle("solo",!!model.solo);
+  model=MODELS[kind];dev={ins,outs};sent={};
+  $("board").classList.toggle("solo",!!model.solo);$("board").classList.toggle("noside",!model.side);
+  if(!model.side)mode="arm";
+  labels();
   ins.forEach(i=>i.onmidimessage=onMidi);
   if(model.legacy){send([0xB0,0,0]);send([0xB0,0,1])}
   else if(!midi.sysexEnabled){setStatus(model.name+": 브라우저에서 MIDI 기기 제어(SysEx) 권한을 허용하고 새로고침해 주세요.","warn");return}
@@ -546,27 +617,16 @@ const C={
   off:[[0,0,0],12],hit:[[127,127,127],63],
   drum:[[34,5,3],13],bass:[[32,15,0],29],chord:[[22,5,34],28],melody:[[0,14,32],28],tonic:[[0,40,62],60],
   dim:[[10,10,12],28],green:[[0,110,25],60],red:[[127,0,0],15],amber:[[127,60,0],63],muted:[[30,18,0],29]};
+const SOUND_COLORS=[[[0,70,127],60],C.amber,[[90,0,127],15],[[110,110,0],62]];
 function colorOf(r,c,now,p){
   const blink=running?mod(p,4)<2:now%.5<.25;
-  if(r<0){
-    if(held.has("-1,"+c))return C.hit;
-    if(c===0)return running?(mod(p,4)<1?C.hit:C.green):C.dim;
-    if(c===1)return S.metro?C.amber:C.dim;
-    if(c===7)return clearing?(blink?C.red:C.off):C.dim;
-    return C.dim;
-  }
-  if(c<0)return(r<4?S.sound===r:r<7?S.bars===[1,2,4][r-4]:S.quant)?C.amber:C.dim;
-  if(r===8){
-    if(held.has("8,"+c))return C.hit;
-    if(c===0)return undone?C.amber:C.dim;
-    if(c===1)return S.tracks.some(t=>t.state==="mute")&&!S.tracks.some(t=>t.state==="play")?C.amber:C.dim;
-    if(c===2)return S.oct<0?C.amber:C.dim;
-    if(c===3)return S.oct>0?C.amber:C.dim;
-    return c===7&&roll?C.amber:C.dim;
-  }
+  const a=actionAt(r,c);
+  if(a)return held.has(r+","+c)?C.hit:a[2]?a[2](p,blink):C.dim;
   if(r===9)return isSolo(c)?C.amber:/play|mute/.test(S.tracks[c].state)?C.dim:C.off;
   if(c===8){
     const t=S.tracks[r];
+    if(mode==="select"&&t.state!=="rec")return trackSound(r)<0?C.off:SOUND_COLORS[trackSound(r)];
+    if(adjusting()&&r===S.sel)return C.hit;
     if(t.state==="rec")return p>=t.s0||blink?C.red:C.off;
     return t.state==="play"?C.green:t.state==="mute"?C.muted:C.off;
   }
@@ -580,10 +640,10 @@ function colorOf(r,c,now,p){
 const pads=[];
 function build(){
   for(const r of[-1,0,1,2,3,4,5,6,7,9,8])for(let c=-1;c<9;c++){
-    const solo=r===9?" solorow":"";
-    if((r<0||r>7)&&(c<0||c===8)){const gap=document.createElement("span");gap.className=solo;$("board").append(gap);continue}
+    const extra=(r===9?" solorow":"")+(c<0||r>7?" side":"");
+    if((r<0||r>7)&&(c<0||c===8)){const gap=document.createElement("span");gap.className=extra;$("board").append(gap);continue}
     const el=document.createElement("button");
-    el.className="pad"+(r<0||r>7||c<0||c===8?" round":"")+solo;el.tabIndex=-1;
+    el.className="pad"+(r<0||r>7||c<0||c===8?" round":"")+extra;el.tabIndex=-1;
     el.onpointerdown=e=>{e.preventDefault();el.setPointerCapture(e.pointerId);down(r,c)};
     el.onpointerup=el.onpointercancel=()=>up(r,c);
     el.oncontextmenu=e=>e.preventDefault();
@@ -593,9 +653,8 @@ function build(){
 function labels(){
   for(const{r,c,el}of pads){
     let s;
-    if(r<0)s=TOP[c];
-    else if(c<0)s=LEFT[r];
-    else if(r===8)s=BOTTOM[c];
+    const a=actionAt(r,c);
+    if(a)s=a[0];
     else if(r===9)s="솔로 "+(c+1);
     else if(c===8)s="트랙 "+(r+1);
     else if(zone(r,c)==="drum")s=DRUMS[r-4][c];
@@ -604,6 +663,7 @@ function labels(){
       if(zone(r,c)==="chord"){const t=m[1]-m[0],f=m[2]-m[0];s=n+(f===6?"dim":t===3?"m":"")}
       else s=n+(Math.floor(m[0]/12)-1);
     }
+    if(r<0&&adjusting()&&/[▲▼]/.test(s))s=s[0]+" "+{volume:"음량",pan:"위치",send:"잔향"}[mode];
     el.textContent=s;
   }
 }
