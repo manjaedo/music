@@ -14,9 +14,10 @@ h1{font-size:20px;margin:0 0 4px}
 h2{font-size:15px;margin:24px 0 6px}
 #status{color:var(--sub);margin:0 0 14px}
 #status.ok{color:#7fdc9a}#status.warn{color:var(--accent)}
-#board{display:grid;grid-template-columns:repeat(9,minmax(0,1fr));gap:6px;background:#0c0d0f;border:1px solid var(--line);border-radius:14px;padding:12px;touch-action:none;user-select:none;-webkit-user-select:none}
+#board{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:6px;background:#0c0d0f;border:1px solid var(--line);border-radius:14px;padding:12px;touch-action:none;user-select:none;-webkit-user-select:none}
 .pad{aspect-ratio:1;border:0;border-radius:6px;padding:0;font:600 11px/1.15 inherit;font-family:inherit;color:#fff;background:#222;text-shadow:0 1px 2px #000,0 0 3px #000;cursor:pointer;overflow:hidden;touch-action:none}
 .pad.round{border-radius:50%}
+#board:not(.solo) .solorow{display:none}
 button.act{font:600 15px/1 inherit;font-family:inherit;padding:13px 18px;border:0;border-radius:8px;background:var(--accent);color:#201400;cursor:pointer;width:100%}
 button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 label{display:grid;grid-template-columns:88px minmax(0,1fr);align-items:center;gap:10px;margin:8px 0;color:var(--sub)}
@@ -79,7 +80,7 @@ const DRUMS=[
   ["클랩","림샷","클로즈 햇","오픈 햇"],
   ["킥","808 킥","스네어","스냅"]];
 const emptyTrack=()=>({state:"empty",s0:0,len:16,ev:[]}); // empty | rec | play | mute
-const S={bpm:96,root:9,scale:0,sound:0,bars:2,quant:1,vol:70,metro:true,tracks:Array.from({length:8},emptyTrack)};
+const S={bpm:96,root:9,scale:0,sound:0,bars:2,quant:1,vol:70,oct:0,metro:true,tracks:Array.from({length:8},emptyTrack)};
 const KEY="launchpad-beat";
 try{
   const d=JSON.parse(localStorage.getItem(KEY));
@@ -174,26 +175,26 @@ function voice(p,midi,t,vel){
 const zone=(r,c)=>c>3?"melody":r>3?"drum":r<2?"chord":"bass";
 // 키를 바꿔도 음역이 크게 뛰지 않도록 G# 이상은 한 옥타브 내린다
 const rootOffset=()=>S.root>7?S.root-12:S.root;
-function pitches(r,c){
+function pitches(r,c,oct=S.oct){
   const sc=SCALES[S.scale],deg=(arr,d)=>arr[mod(d,arr.length)]+12*Math.floor(d/arr.length);
   const root=rootOffset();
   switch(zone(r,c)){
-    case"melody":return[60+root+deg(sc.n,(7-r)*(sc.n.length>6?3:2)+c-4)];
+    case"melody":return[60+12*oct+root+deg(sc.n,(7-r)*(sc.n.length>6?3:2)+c-4)];
     case"bass":return[36+root+deg(sc.n,(3-r)*4+c)];
     case"chord":{const d=(1-r)*4+c;return[0,2,4].map(k=>48+root+deg(sc.parent,d+k))}
   }
 }
-function soundPad(r,c,t,vel,snd){
+function soundPad(r,c,t,vel,snd,oct){
   const z=zone(r,c);
   if(z==="drum"){DRUM_FN[(r-4)*4+c](t,vel);return null}
   const p=z==="melody"?PRESET[SOUND_KEYS[snd]]:PRESET[z];
-  const stops=pitches(r,c).map(m=>voice(p,m,t,vel));
+  const stops=pitches(r,c,oct).map(m=>voice(p,m,t,vel));
   return at=>stops.forEach(f=>f(at));
 }
 
 /* ---------- 박자와 루프 ---------- */
 // 시간 단위는 16분음표 스텝. 음수 스텝은 녹음 전 예비박이다.
-let running=false,nextStep=0,nextTime=0,flashes=[],clearing=false;
+let running=false,nextStep=0,nextTime=0,flashes=[],clearing=false,roll=false;
 const stepDur=()=>15/S.bpm;
 const heardNow=()=>ctx.currentTime-(ctx.outputLatency||0);
 const posAt=t=>nextStep+(t-nextTime)/stepDur();
@@ -232,10 +233,16 @@ function scheduleStep(n,t){
       const at=t+(e.pos-k)*stepDur(),len=e.dur*stepDur();
       // 건반 음도 패드처럼 키를 바꾸면 함께 조옮김된다
       const midi=e.midi===undefined?undefined:e.midi+rootOffset()-e.root;
-      const stop=midi===undefined?soundPad(e.r,e.c,at,e.vel,e.snd):voice(PRESET[SOUND_KEYS[e.snd]],midi,at,e.vel);
+      const stop=midi===undefined?soundPad(e.r,e.c,at,e.vel,e.snd,e.oct||0):voice(PRESET[SOUND_KEYS[e.snd]],midi,at,e.vel);
       if(stop)stop(at+len);
       flashes.push({r:e.r,c:e.c,midi,on:at,off:at+Math.max(.09,stop?len:0)});
     }
+  }
+  if(roll)for(const h of held.values()){
+    if(!h||!h.drum||n<h.drum.from)continue;
+    const{r,c,vel}=h.drum,tr=S.tracks.find(x=>x.state==="rec"&&n>=x.s0&&n<x.s0+x.len);
+    soundPad(r,c,t,vel);
+    if(tr)tr.ev.push({r,c,vel,snd:S.sound,pos:n-tr.s0,dur:1,from:n+1});
   }
 }
 function recordHit(what,vel){
@@ -262,13 +269,13 @@ function pressTrack(i){
     if(!running)startTransport(-16);
     let s0=Math.max(0,Math.ceil((posAt(heardNow())+1)/16)*16);
     for(const o of S.tracks)if(o.state==="rec")s0=Math.max(s0,o.s0+o.len);
-    S.tracks[i]={state:"rec",s0,len:S.bars*16,ev:[]};
+    S.tracks[i]={state:"rec",s0,len:S.bars*16,ev:[],at:Date.now()};undone=null;
   }
   save();
 }
 
 /* ---------- 입력 (런치패드, 마우스, 키보드 공통) ---------- */
-// r=-1은 윗줄 버튼, c=8은 오른쪽 트랙 버튼
+// r=-1은 윗줄, c=8은 오른쪽 트랙, c=-1은 왼쪽, r=8은 맨 아랫줄, r=9는 프로 MK3에만 있는 솔로 줄
 const held=new Map();
 const TOP=["재생","메트로놈","템포 −","템포 ＋","음색","스케일","키","지우기"];
 function pressTop(c){
@@ -282,6 +289,53 @@ function pressTop(c){
   if(c===7)clearing=!clearing;
   syncUI();save();
 }
+const LEFT=[...SOUNDS,"1마디","2마디","4마디","박자 보정"];
+function pressLeft(r){
+  if(r<4)S.sound=r;else if(r<7)S.bars=[1,2,4][r-4];else S.quant=S.quant?0:1;
+  syncUI();save();
+}
+const BOTTOM=["되돌리기","전체 음소거","옥타브 −","옥타브 ＋","음량 −","음량 ＋","탭 템포","드럼 롤"];
+let undone=null,taps=[];
+function pressBottom(c){
+  if(c===0)undo();
+  if(c===1){
+    const on=S.tracks.some(t=>t.state==="play");
+    S.tracks.forEach(t=>{if(t.state===(on?"play":"mute"))t.state=on?"mute":"play"});
+  }
+  if(c===2)S.oct=Math.max(-2,S.oct-1);
+  if(c===3)S.oct=Math.min(2,S.oct+1);
+  if(c===4)S.vol=Math.max(0,S.vol-5);
+  if(c===5)S.vol=Math.min(100,S.vol+5);
+  if(c===6)tap();
+  if(c===7)roll=!roll;
+  applyVol();syncUI();save();
+}
+// 마지막에 녹음한 트랙을 지우고, 한 번 더 누르면 되살린다
+function undo(){
+  if(undone){
+    if(S.tracks[undone.i].state==="empty")S.tracks[undone.i]=undone.t;
+    undone=null;return;
+  }
+  let i=-1;
+  S.tracks.forEach((t,k)=>{if(t.state!=="empty"&&(i<0||(t.at||0)>=(S.tracks[i].at||0)))i=k});
+  if(i<0)return;
+  if(S.tracks[i].state!=="rec")undone={i,t:S.tracks[i]};
+  S.tracks[i]=emptyTrack();
+}
+function tap(){
+  const now=performance.now();
+  if(taps.length&&now-taps[taps.length-1]>2000)taps=[];
+  taps.push(now);taps=taps.slice(-5);
+  if(taps.length>1)setBpm(60000*(taps.length-1)/(taps[taps.length-1]-taps[0]));
+}
+const isSolo=i=>S.tracks[i].state==="play"&&S.tracks.every((t,k)=>k===i||t.state!=="play")&&S.tracks.some((t,k)=>k!==i&&t.state==="mute");
+function pressSolo(i){
+  const t=S.tracks[i];
+  if(t.state!=="play"&&t.state!=="mute")return;
+  const off=isSolo(i);
+  S.tracks.forEach((x,k)=>{if(x.state==="play"||x.state==="mute")x.state=off||k===i?"play":"mute"});
+  save();
+}
 function setBpm(v){
   v=Math.min(180,Math.max(60,Math.round(v)||S.bpm));
   S.bpm=v;
@@ -292,9 +346,13 @@ function down(r,c,vel=.85){
   held.set(k,null);
   if(r<0)return pressTop(c);
   if(c===8)return pressTrack(r);
+  if(c<0)return pressLeft(r);
+  if(r===8)return pressBottom(c);
+  if(r===9)return pressSolo(c);
   const v=.3+.7*vel;
   const stop=soundPad(r,c,ctx.currentTime,v,S.sound);
-  held.set(k,{stop,rec:recordHit({r,c},v)});
+  const drum=zone(r,c)==="drum"?{r,c,vel:v,from:running?Math.round(posAt(ctx.currentTime))+1:0}:null;
+  held.set(k,{stop,drum,rec:recordHit({r,c,oct:S.oct},v)});
 }
 function up(r,c){
   const k=r+","+c,h=held.get(k);held.delete(k);
@@ -340,10 +398,10 @@ function onKeyboard(ev){
 // legacy는 빨강·초록 LED만 있는 모델, 나머지는 RGB를 SysEx로 보낸다
 const MODELS={
   mini3:{name:"Launchpad Mini MK3",re:/LPMiniMK3|Launchpad Mini MK3/i,id:0x0D,v3:true},
-  pro3:{name:"Launchpad Pro MK3",re:/LPProMK3|Launchpad Pro MK3/i,id:0x0E,v3:true},
+  pro3:{name:"Launchpad Pro MK3",re:/LPProMK3|Launchpad Pro MK3/i,id:0x0E,v3:true,side:true,solo:true},
   x:{name:"Launchpad X",re:/LPX|Launchpad X/i,id:0x0C,v3:true},
   mk2:{name:"Launchpad MK2",re:/Launchpad MK2/i,id:0x18,init:[[0x22,0]]},
-  pro:{name:"Launchpad Pro",re:/Launchpad Pro/i,id:0x10,init:[[0x21,1],[0x2C,3]]},
+  pro:{name:"Launchpad Pro",re:/Launchpad Pro/i,id:0x10,init:[[0x21,1],[0x2C,3]],side:true},
   legacy:{name:"Launchpad Mini / S (구형)",re:/Launchpad/i,legacy:true}};
 let midi,dev=null,model=null,sent={};
 const sx=(...b)=>[0xF0,0,0x20,0x29,2,model.id,...b,0xF7];
@@ -354,8 +412,7 @@ function release(){
   if(!dev)return;
   if(model.legacy)send([0xB0,0,0]);
   else if(midi.sysexEnabled){
-    const all=[];for(let r=-1;r<8;r++)for(let c=0;c<9;c++)if(r>=0||c<8)all.push([ledId(r,c),[0,0,0]]);
-    sendRGB(all);
+    sendRGB(pads.filter(hasLed).map(d=>[ledId(d.r,d.c),[0,0,0]]));
     if(model.v3)send(sx(0x0E,0));
   }
 }
@@ -373,7 +430,7 @@ function connect(){
     dev=null;setStatus((keyText&&keyText+". ")+"런치패드를 찾지 못했어요. USB를 꽂으면 자동으로 연결됩니다. 화면과 키보드로도 연주할 수 있어요.","warn");return;
   }
   const kind=$("model").value==="auto"?detect(ins[0].name):$("model").value;
-  model=MODELS[kind];dev={ins,outs};sent={};
+  model=MODELS[kind];dev={ins,outs};sent={};$("board").classList.toggle("solo",!!model.solo);
   ins.forEach(i=>i.onmidimessage=onMidi);
   if(model.legacy){send([0xB0,0,0]);send([0xB0,0,1])}
   else if(!midi.sysexEnabled){setStatus(model.name+": 브라우저에서 MIDI 기기 제어(SysEx) 권한을 허용하고 새로고침해 주세요.","warn");return}
@@ -387,12 +444,15 @@ function onMidi(ev){
   let r,c;
   if(type===0xB0&&n>=104&&n<=111&&(model.legacy||model.id===0x18)){r=-1;c=n-104}
   else if(model.legacy){if(type===0xB0)return;r=n>>4;c=n&15}
-  else{r=8-Math.floor(n/10);c=n%10-1}
-  if(r<-1||r>7||c<0||c>8||(r===-1&&c===8))return;
+  else{r=n>100?9:8-Math.floor(n/10);c=n%10-1}
+  if(!pads.some(d=>d.r===r&&d.c===c&&hasLed(d)))return;
   type!==0x80&&v>0?down(r,c,v/127):up(r,c);
 }
-function ledId(r,c){return r<0&&model.id===0x18?104+c:(8-r)*10+c+1}
+// 연결된 모델에 실제로 있는 버튼인지
+const hasLed=({r,c})=>r===9?!!model.solo:r===8||c<0?!!model.side:true;
+function ledId(r,c){if(r===9)return 101+c;return r<0&&model.id===0x18?104+c:(8-r)*10+c+1}
 function sendRGB(list){
+  if(list.length>64){sendRGB(list.slice(0,64));return sendRGB(list.slice(64))} // 한 메시지에 담는 LED 수 제한
   if(model.v3)send(sx(3,...list.flatMap(([id,rgb])=>[3,id,...rgb])));
   else send(sx(0x0B,...list.flatMap(([id,rgb])=>[id,...rgb.map(x=>x>>1)])));
 }
@@ -429,6 +489,16 @@ function colorOf(r,c,now,p){
     if(c===7)return clearing?(blink?C.red:C.off):C.dim;
     return C.dim;
   }
+  if(c<0)return(r<4?S.sound===r:r<7?S.bars===[1,2,4][r-4]:S.quant)?C.amber:C.dim;
+  if(r===8){
+    if(held.has("8,"+c))return C.hit;
+    if(c===0)return undone?C.amber:C.dim;
+    if(c===1)return S.tracks.some(t=>t.state==="mute")&&!S.tracks.some(t=>t.state==="play")?C.amber:C.dim;
+    if(c===2)return S.oct<0?C.amber:C.dim;
+    if(c===3)return S.oct>0?C.amber:C.dim;
+    return c===7&&roll?C.amber:C.dim;
+  }
+  if(r===9)return isSolo(c)?C.amber:/play|mute/.test(S.tracks[c].state)?C.dim:C.off;
   if(c===8){
     const t=S.tracks[r];
     if(t.state==="rec")return p>=t.s0||blink?C.red:C.off;
@@ -443,10 +513,11 @@ function colorOf(r,c,now,p){
 }
 const pads=[];
 function build(){
-  for(let r=-1;r<8;r++)for(let c=0;c<9;c++){
-    if(r<0&&c===8){$("board").append(document.createElement("span"));continue}
+  for(const r of[-1,0,1,2,3,4,5,6,7,9,8])for(let c=-1;c<9;c++){
+    const solo=r===9?" solorow":"";
+    if((r<0||r>7)&&(c<0||c===8)){const gap=document.createElement("span");gap.className=solo;$("board").append(gap);continue}
     const el=document.createElement("button");
-    el.className="pad"+(r<0||c===8?" round":"");el.tabIndex=-1;
+    el.className="pad"+(r<0||r>7||c<0||c===8?" round":"")+solo;el.tabIndex=-1;
     el.onpointerdown=e=>{e.preventDefault();el.setPointerCapture(e.pointerId);down(r,c)};
     el.onpointerup=el.onpointercancel=()=>up(r,c);
     el.oncontextmenu=e=>e.preventDefault();
@@ -457,6 +528,9 @@ function labels(){
   for(const{r,c,el}of pads){
     let s;
     if(r<0)s=TOP[c];
+    else if(c<0)s=LEFT[r];
+    else if(r===8)s=BOTTOM[c];
+    else if(r===9)s="솔로 "+(c+1);
     else if(c===8)s="트랙 "+(r+1);
     else if(zone(r,c)==="drum")s=DRUMS[r-4][c];
     else{
@@ -476,7 +550,7 @@ function frame(){
       d.last=col;
       d.el.style.background=`rgb(${col[0].map(x=>Math.round(30+225*Math.pow(x/127,.6))).join()})`;
     }
-    if(dev&&sent[k]!==col){sent[k]=col;diff.push([d.r,d.c,col])}
+    if(dev&&hasLed(d)&&sent[k]!==col){sent[k]=col;diff.push([d.r,d.c,col])}
   }
   if(diff.length){
     if(model.legacy)for(const[r,c,col]of diff)send(r<0?[0xB0,104+c,col[1]]:[0x90,r*16+c,col[1]]);
