@@ -64,7 +64,7 @@ body.onlykeys.easy #pianoWrap{border-radius:0 0 14px 14px}
 body.onlykeys.easy #piano{height:190px}
 #piano i{flex:1;background:#f4f4f2;border:1px solid #777;border-radius:0 0 4px 4px;cursor:pointer;display:flex;align-items:end;justify-content:center;font:600 10px/1.8 system-ui;color:#555}
 #piano i.b{position:absolute;top:0;width:1.7%;height:62%;background:#191a1c;border-color:#000;z-index:1}
-#piano i.right{background:#2fa8ff}#piano i.left{background:#ffab2e}#piano i.hit{background:#35d07a}#piano i.next{background:#1fe874}
+#piano i.right{background:#2fa8ff}#piano i.left{background:#ffab2e}#piano i.hit{background:#35d07a}#piano i.next{background:#1fe874}#piano i.bad{background:#ff5040}
 #scoreBox{grid-column:1/-1;position:relative}
 #scoreBox[hidden]{display:none}
 #scoreView{height:200px;overflow:auto;background:#fff;color:#000;border-radius:10px;position:relative}
@@ -916,7 +916,10 @@ function followHit(midi,h){
   const t=followTarget(),f=demo&&demo.follow;
   if(!t)return;
   if(f.notes)followAlign(f,midi);
-  if(midi!==f.notes?.[f.i][2]&&midi!==t[2])return followSay(midi%12===t[2]%12?"이름은 맞아요! 한 옥타브 "+(midi<t[2]?"위":"아래")+"예요. ":"괜찮아요, 다시! ");
+  if(midi!==followTarget()[2]){
+    h.bad=true;f.miss++; // 맞게 칠 때까지 기다린다
+    return followSay(midi%12===t[2]%12?"이름은 맞아요! 한 옥타브 "+(midi<t[2]?"위":"아래")+"예요. ":"괜찮아요, 다시! ");
+  }
   const now=followTarget();
   if(f.notes?now[0]%8===0&&(now[0]<piece().ring||now[0]%16===0)&&followNotes(f)[f.i-1]?.[0]!==now[0]:f.i%8===0)freeNotes();
   h.ring=now[0]<piece().ring||now[3]===1||now[0]>=piece().end-16; // 맞게 친 음은 손을 떼도 다음 화음까지 울린다
@@ -926,12 +929,11 @@ function followHit(midi,h){
   say(end?"끝까지 쳤어요!":"잘했어요! "+(f.stage===FOLLOW_BARS-1?"이제 네 마디를 이어서 쳐 봐요.":"다음 마디예요."));
   setTimeout(()=>{if(demo===d&&f.phase==="pause")followNext()},end?2500:1400);
 }
-// 전체 쳐 보기: 화음은 어느 음부터 눌러도 되고, 한두 음을 빠뜨려도 멈추지 않고 따라간다
+// 전체 쳐 보기: 화음은 어느 음부터 눌러도 된다
 function followAlign(f,midi){
   const ns=f.notes,t=ns[f.i];
   const same=ns.findIndex((n,j)=>j>=f.i&&n[0]===t[0]&&n[2]===midi);
-  if(same>=0){[ns[f.i],ns[same]]=[ns[same],ns[f.i]];return}
-  for(let j=f.i+1;j<=f.i+3&&j<ns.length;j++)if(ns[j][2]===midi){f.miss+=j-f.i;f.i=j;return}
+  if(same>=0)[ns[f.i],ns[same]]=[ns[same],ns[f.i]];
 }
 function followJump(bar){
   const f=demo&&demo.follow;
@@ -940,7 +942,7 @@ function followJump(bar){
 }
 function followNext(){
   const f=demo.follow;
-  if(f.notes)return endDemo(false,"축하해요! 프렐류드를 끝까지 쳤어요. "+(f.miss?"건너뛴 음은 "+f.miss+"개예요.":"빠뜨린 음이 하나도 없어요!"));
+  if(f.notes)return endDemo(false,"축하해요! 프렐류드를 끝까지 쳤어요. "+(f.miss?"틀린 음은 "+f.miss+"번이에요.":"한 번도 틀리지 않았어요!"));
   if(f.stage===FOLLOW_BARS)return endDemo(false,"축하해요! 바흐 평균율 첫 네 마디를 직접 쳤어요. 이제 전체를 들으면 더 잘 들릴 거예요.");
   stopTransport();freeNotes();
   if(++f.stage<FOLLOW_BARS)return followListen();
@@ -1213,7 +1215,9 @@ function colorOf(r,c,now,p){
     const m=bachMidi(r,c),next=followTarget();
     if(next&&next[2]===m&&followBlink())return C.green;
     const f=flashes.find(f=>f.midi===m&&f.on<=now&&f.off>now);
-    if(held.has(r+","+c)||held.has("m"+m))return C.hit;
+    const h=held.get(r+","+c)||held.get("m"+m);
+    if(h&&h.bad)return C.red;
+    if(h||held.has(r+","+c))return C.hit;
     if(f)return f.tr===1?C.amber:C.right;
     return m%12===0?C.cnote:[1,3,6,8,10].includes(m%12)?C.off:C.key;
   }
@@ -1340,9 +1344,9 @@ function paintKeys(now){
   for(const[k,h]of[...held]){
     if(k[0]==="m"){
       if(performance.now()-h.at>30000){held.delete(k);finish(h);continue} // 뗀 신호를 놓친 건반
-      set(+k.slice(1),"hit");continue}
+      set(+k.slice(1),h&&h.bad?"bad":"hit");continue}
     const[r,c]=k.split(",").map(Number);
-    if(inBach(r,c))set(bachMidi(r,c),"hit");
+    if(inBach(r,c))set(bachMidi(r,c),h&&h.bad?"bad":"hit");
     else if(r>=0&&r<8&&c>=0&&c<8)for(const m of pitches(r,c)||[])set(m,"hit");
   }
   const next=followTarget();
