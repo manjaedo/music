@@ -44,3 +44,7 @@ Novation 런치패드와 런치키로 드럼·베이스·코드·멜로디를 �
 루프는 브라우저에 자동 저장됩니다.
 
 지원 모델: Mini MK3, X, Pro MK3, MK2, Pro, 구형 Launchpad / S / Mini. 자동 인식이 틀리면 설정의 **모델**에서 직접 고르세요.
+
+## 피아노 소리 출처
+
+[Salamander Grand Piano V3](https://archive.org/details/SalamanderGrandPianoV3), Alexander Holm, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). 일부 음만 골라 6초로 줄이고 다시 압축했습니다.
