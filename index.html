@@ -17,6 +17,13 @@ h2{font-size:15px;margin:24px 0 6px}
 #board{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:6px;background:#0c0d0f;border:1px solid var(--line);border-radius:14px;padding:12px;touch-action:none;user-select:none;-webkit-user-select:none}
 .pad{aspect-ratio:1;border:0;border-radius:6px;padding:0;font:600 11px/1.15 inherit;font-family:inherit;color:#fff;background:#222;text-shadow:0 1px 2px #000,0 0 3px #000;cursor:pointer;overflow:hidden;touch-action:none}
 .pad.round{border-radius:50%}
+/* 휴대폰: 칸을 세로로 늘리고 둥근 버튼을 네모로 바꿔 글자가 들어가게 한다 */
+@media(max-width:600px){
+  main{padding:8px}
+  #board{gap:3px;padding:6px}
+  #board .pad{aspect-ratio:3/4;font-size:10px;line-height:1.1;letter-spacing:-.3px}
+  #board .pad.round{border-radius:9px}
+}
 #board:not(.solo) .solorow,#board.noside .side{display:none}
 #board.noside{grid-template-columns:repeat(9,minmax(0,1fr))}
 body.easy .adv,body:not(.easy) .easyonly{display:none}
@@ -1089,6 +1096,7 @@ let marked=[],scoreRow=-1;
 function markScore(p){
   markNotes(p<0?[]:piece().notes.filter(n=>n[0]<=p&&p<n[0]+n[1]),p<0?-1:Math.floor((p+2)/(piece().line||48))); // 조금 먼저 넘긴다
 }
+let scoreGoal={until:0}; // 부드럽게 넘어가는 중인 목적지
 function markNotes(on,row){
   const pc=piece();
   for(const n of marked)if(!on.includes(n))document.getElementById(n[4]).classList.remove("now"+n[3]);
@@ -1096,9 +1104,21 @@ function markNotes(on,row){
   marked=on;
   const rows=[...document.querySelectorAll("#"+pc.view+" g.system")];
   row=Math.min(rows.length-1,row);
-  if(row!==scoreRow&&row>=0){
-    const view=$("scoreView"),a=view.getBoundingClientRect(),b=rows[row].getBoundingClientRect();
-    view.scrollTo({top:view.scrollTop+b.top-a.top-(pc.full||pc.tall?6:(view.clientHeight-b.height)/2),behavior:"smooth"});
+  const view=$("scoreView"),a=view.getBoundingClientRect(),moving=performance.now()<scoreGoal.until;
+  let left=moving?scoreGoal.left:view.scrollLeft,top=moving?scoreGoal.top:view.scrollTop;
+  const left0=left,turn=row!==scoreRow&&row>=0;
+  if(turn){
+    const b=rows[row].getBoundingClientRect();
+    top=view.scrollTop+b.top-a.top-(pc.full||pc.tall?6:(view.clientHeight-b.height)/2);
+  }
+  if(on.length&&view.scrollWidth>view.clientWidth){ // 좁은 화면: 지금 음이 보이게 옆으로도 넘긴다
+    const x=on.map(n=>document.getElementById(n[4]).getBoundingClientRect().left-a.left+view.scrollLeft),w=view.clientWidth,max=view.scrollWidth-w;
+    const at=Math.max(...x);
+    if(at<left+10||at>left+w*.85)left=Math.max(0,Math.min(max,at<w*.6?0:at-w*.2));
+  }
+  if(turn||left!==left0){
+    scoreGoal={left,top,until:performance.now()+500};
+    view.scrollTo({left,top,behavior:"smooth"});
   }
   scoreRow=row;
 }
