@@ -19,6 +19,7 @@ h2{font-size:15px;margin:24px 0 6px}
 .pad.round{border-radius:50%}
 #board:not(.solo) .solorow,#board.noside .side{display:none}
 #board.noside{grid-template-columns:repeat(9,minmax(0,1fr))}
+body.easy .adv,body:not(.easy) .easyonly{display:none}
 #msg{min-height:1.5em;margin:10px 0 0;color:var(--accent)}
 button.act{font:600 15px/1 inherit;font-family:inherit;padding:13px 18px;border:0;border-radius:8px;background:var(--accent);color:#201400;cursor:pointer;width:100%}
 button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
@@ -42,13 +43,23 @@ button.sub{font:inherit;color:var(--text);background:var(--panel);border:1px sol
   <p id="status" role="status">시작을 누르면 소리가 켜지고 런치패드와 건반을 찾습니다.</p>
   <div id="board"></div>
   <p id="msg" role="status"></p>
+  <div class="adv">
   <h2>소리와 음량</h2>
   <div id="mixer"></div>
   <div class="row"><button class="sub" id="learn">런치키 노브·페이더 맞추기</button><button class="sub" id="skip" hidden>건너뛰기</button><span id="learnText" role="status"></span></div>
+  </div>
 </section>
 <aside>
   <button class="act" id="start">시작하고 기기 연결</button>
   <div class="row"><button class="sub" id="bye" hidden>연결 해제 (새로고침·종료 전에 누르세요)</button></div>
+  <div class="row"><button class="sub" id="easy"></button></div>
+  <div class="easyonly">
+    <h2>이것만 누르면 돼요</h2>
+    <ol id="guide"></ol>
+    <p style="color:var(--sub)">왼쪽 아래 빨간 패드는 드럼, 오른쪽 파란 패드는 멜로디예요.</p>
+    <button class="sub" id="fresh">모두 지우고 새로 시작</button>
+  </div>
+  <div class="adv">
   <h2>설정</h2>
   <label>템포 <input id="bpm" type="number" min="60" max="180"></label>
   <label>키 <select id="root"></select></label>
@@ -78,6 +89,7 @@ button.sub{font:inherit;color:var(--text);background:var(--panel);border:1px sol
   <ul><li>건반: 선택한 멜로디 음색으로 연주</li><li>드럼 모드 패드: 드럼 16종</li><li>서스테인 페달 지원, 연주는 모두 루프에 녹음됩니다.</li><li>노브 8개: 소리 조절</li><li>페이더 1~8: 트랙 음량, 9: 전체 음량</li></ul>
   <h2>컴퓨터 키보드</h2>
   <ul><li>드럼: 1234 · QWER · ASDF · ZXCV</li><li>멜로디: 7890 · UIOP · JKL; · M,./</li><li>스페이스바: 재생/정지</li></ul>
+  </div>
   <p style="color:var(--sub);font-size:13px">피아노 소리: Salamander Grand Piano V3, Alexander Holm (<a href="https://creativecommons.org/licenses/by/3.0/" style="color:inherit">CC BY 3.0</a>), 길이를 줄여 사용</p>
 </aside>
 </main>
@@ -127,7 +139,7 @@ const emptyTrack=()=>({state:"empty",s0:0,len:16,ev:[]}); // empty | rec | play 
 const PARAMS=[["필터",1],["공명",0],["잔향",.3],["딜레이",0],["드럼 음량",.8],["베이스 음량",.8],["코드 음량",.8],["멜로디 음량",.8],
   ...Array.from({length:8},(_,i)=>["트랙 "+(i+1)+" 음량",.8])];
 const MASTER=PARAMS.length;
-const S={mix:PARAMS.map(p=>p[1]),pan:Array(8).fill(0),send:Array(8).fill(.5),sel:0,cc:{},bpm:96,root:9,scale:0,sound:PIANO,v:2,bars:2,quant:1,vol:70,led:1,oct:0,metro:true,tracks:Array.from({length:8},emptyTrack)};
+const S={mix:PARAMS.map(p=>p[1]),pan:Array(8).fill(0),send:Array(8).fill(.5),sel:0,cc:{},bpm:96,root:9,scale:0,sound:PIANO,v:2,bars:2,quant:1,vol:70,led:1,easy:1,oct:0,metro:true,tracks:Array.from({length:8},emptyTrack)};
 const KEY="launchpad-beat";
 try{
   const d=JSON.parse(localStorage.getItem(KEY));
@@ -447,7 +459,7 @@ function pressSide(i){
 function quickRecord(){
   let i=S.tracks.findIndex(t=>t.state==="rec");
   if(i<0)i=S.tracks.findIndex(t=>t.state==="empty");
-  if(i<0)return say("빈 트랙이 없어요");
+  if(i<0)return say("빈 트랙이 없어요."+(S.easy?" 되돌리기로 마지막 녹음을 지우거나, 화면의 새로 시작을 누르세요.":""));
   clearing=false;pressTrack(i);
   if(S.tracks[i].state==="rec")say("트랙 "+(i+1)+" 녹음");
 }
@@ -483,6 +495,21 @@ const TOP_PRO=["up","down","slower","faster","play","scale","sound","key"];
 const TOP_BASIC=["play","metro","slower","faster","sound","scale","key","clear"];
 const LEFT=["tap","metro","undo","clear","quant","roll","bars","rec"];
 const BOTTOM=["arm","select","muteAll","solo","volume","pan","send","stop"];
+// 쉬운 모드에서 쓰는 버튼. 옆 버튼이 없는 모델은 녹음을 트랙 버튼으로 하고 지우기를 쓴다.
+const EASY_PRO=[A.rec,A.undo,A.play],EASY_BASIC=[A.play,A.clear];
+const basic=()=>!!model&&!model.side;
+function usable(r,c){
+  if(!S.easy||(r>=0&&r<8&&c>=0))return true;
+  return(basic()?EASY_BASIC:EASY_PRO).includes(actionAt(r,c));
+}
+function setEasy(on){
+  S.easy=on?1:0;
+  // 화면에서 숨는 설정 때문에 헷갈리지 않도록 기본 상태로 돌린다
+  if(on){mode="arm";clearing=false;roll=false;S.oct=0;S.quant=1}
+  document.body.classList.toggle("easy",!!on);
+  $("easy").textContent=on?"전체 기능 보기":"쉬운 모드로 돌아가기";
+  say("");syncUI();save();
+}
 const actionAt=(r,c)=>A[r<0?(model&&!model.side?TOP_BASIC:TOP_PRO)[c]:c<0?LEFT[r]:r===8?BOTTOM[c]:""];
 // 마지막에 녹음한 트랙을 지우고, 한 번 더 누르면 되살린다
 function undo(){
@@ -516,7 +543,7 @@ function setBpm(v){
 }
 function down(r,c,vel=.85){
   const k=r+","+c;
-  if(!ctx||held.has(k))return;
+  if(!ctx||held.has(k)||!usable(r,c))return;
   held.set(k,null);
   const a=actionAt(r,c);
   if(a){a[1]();syncUI();return save()}
@@ -700,6 +727,7 @@ const C={
 const SOUND_COLORS=[[[0,70,127],60],C.amber,[[90,0,127],15],[[110,110,0],62],[[127,20,50],15]];
 function colorOf(r,c,now,p){
   const blink=running?mod(p,4)<2:now%.5<.25;
+  if(!usable(r,c))return C.off;
   const a=actionAt(r,c);
   if(a)return held.has(r+","+c)?C.hit:a[2]?a[2](p,blink):C.dim;
   if(r===9)return isSolo(c)?C.amber:/play|mute/.test(S.tracks[c].state)?C.dim:C.off;
@@ -731,8 +759,11 @@ function build(){
   }
 }
 function labels(){
+  $("guide").innerHTML=(basic()
+    ?["오른쪽 <b>트랙 버튼</b>: 한 마디를 센 뒤 녹음","다른 <b>트랙 버튼</b>: 그 위에 더 쌓기","<b>지우기</b> 다음 트랙 버튼: 그 트랙 지우기","<b>재생</b>: 재생/정지"]
+    :["<b>○ (녹음)</b>: 한 마디를 센 뒤 녹음","끝나면 <b>○ 한 번 더</b>: 그 위에 더 쌓기","<b>Undo (되돌리기)</b>: 방금 녹음 지우기, 또 누르면 되살리기","<b>Session (재생)</b>: 재생/정지"]).map(t=>"<li>"+t+"</li>").join("");
   for(const{r,c,el}of pads){
-    let s;
+    let s;el.style.visibility=usable(r,c)?"":"hidden";
     const a=actionAt(r,c);
     if(a)s=a[0];
     else if(r===9)s="솔로 "+(c+1);
@@ -795,6 +826,12 @@ for(const k of["bpm","root","scale","sound","bars","quant","vol","led"])$(k).onc
 };
 $("vol").oninput=e=>{S.vol=+e.target.value;applyVol()};
 $("model").onchange=()=>{if(midi){release();connect()}$("model").blur()};
+$("easy").onclick=()=>{$("easy").blur();setEasy(!S.easy)};
+$("fresh").onclick=()=>{
+  $("fresh").blur();
+  if(!confirm("녹음한 트랙을 모두 지울까요? 되살릴 수 없어요."))return;
+  stopTransport();S.tracks=S.tracks.map(emptyTrack);undone=null;say("");save();
+};
 $("bye").onclick=disconnect;
 $("start").onclick=async()=>{
   $("start").blur();
@@ -806,18 +843,20 @@ const KEYS={};
 ["Digit1 Digit2 Digit3 Digit4 KeyQ KeyW KeyE KeyR KeyA KeyS KeyD KeyF KeyZ KeyX KeyC KeyV",
  "Digit7 Digit8 Digit9 Digit0 KeyU KeyI KeyO KeyP KeyJ KeyK KeyL Semicolon KeyM Comma Period Slash"]
   .forEach((s,z)=>s.split(" ").forEach((k,i)=>KEYS[k]=[4+(i>>2),z*4+i%4]));
-KEYS.Space=[-1,0];
 onkeydown=e=>{
   if(e.repeat&&KEYS[e.code]&&held.size)return e.preventDefault();
+  if(e.code==="Space"&&ctx&&!/INPUT|SELECT|BUTTON/.test(e.target.tagName)){
+    e.preventDefault();if(!e.repeat){A.play[1]();syncUI();save()}
+    return;
+  }
   if(e.ctrlKey||e.metaKey||e.altKey||(/INPUT|SELECT/.test(e.target.tagName)&&e.target.type!=="range")||!KEYS[e.code]||!ctx)return;
-  if(e.code==="Space"&&e.target.tagName==="BUTTON")return;
   e.preventDefault();down(...KEYS[e.code]);
 };
 onkeyup=e=>{if(KEYS[e.code])up(...KEYS[e.code])};
 onblur=()=>{for(const k in KEYS)up(...KEYS[k])};
 // 닫히는 중에 MIDI 신호를 보내면 맥 크롬이 통째로 꺼질 수 있어 저장만 한다. 불 끄기는 연결 해제 버튼이 맡는다.
 addEventListener("pagehide",save);
-build();syncUI();setInterval(tick,25);frame();
+build();setEasy(S.easy);setInterval(tick,25);frame();
 </script>
 </body>
 </html>
