@@ -56,6 +56,7 @@ button.sub{font:inherit;color:var(--text);background:var(--panel);border:1px sol
   <div class="row"><button class="sub" id="easy"></button></div>
   <div class="easyonly">
     <button class="act" id="demo" style="margin-top:14px"></button>
+    <button class="act" id="lesson" style="margin-top:10px"></button>
     <h2>이것만 누르면 돼요</h2>
     <ol id="guide"></ol>
     <p style="color:var(--sub)">왼쪽 아래 빨간 패드는 드럼, 오른쪽 파란 패드는 멜로디예요.</p>
@@ -551,7 +552,7 @@ function setBpm(v){
 function down(r,c,vel=.85){
   const k=r+","+c;
   if(!ctx||held.has(k)||!usable(r,c))return;
-  if(demo&&(actionAt(r,c)||c===8))return endDemo(); // 시연 중에 버튼을 누르면 멈춘다
+  if(demo&&(actionAt(r,c)||c===8))return demo.lesson&&actionAt(r,c)===A.rec?lessonSkip():endDemo(); // ○는 다음 단계로, 나머지 버튼은 멈춤
   held.set(k,null);
   const a=actionAt(r,c);
   if(a){a[1]();syncUI();return save()}
@@ -561,6 +562,7 @@ function down(r,c,vel=.85){
   const stop=soundPad(r,c,ctx.currentTime,v,S.sound);
   const drum=zone(r,c)==="drum"?{r,c,vel:v,from:running?Math.round(posAt(ctx.currentTime))+1:0}:null;
   held.set(k,{stop,drum,rec:recordHit({r,c,oct:S.oct},v)});
+  lessonHit(t=>t[1]===r&&t[2]===c);
 }
 function up(r,c){
   const k=r+","+c,h=held.get(k);held.delete(k);
@@ -613,7 +615,7 @@ const DEMO=[
   [368,()=>endDemo(true)]];
 const DEMO_KEYS=["tracks","mix","pan","send","bpm","root","scale","sound","metro","oct"];
 let demoLoading=false;
-async function startDemo(){
+async function startDemo(lesson){
   if(demoLoading)return;
   demoLoading=true;await initAudio();await pianoReady;demoLoading=false;
   if(!S.easy)return;
@@ -621,10 +623,12 @@ async function startDemo(){
   demo={saved:Object.fromEntries(DEMO_KEYS.map(k=>[k,S[k]])),next:0};
   Object.assign(S,{tracks:Array.from({length:8},emptyTrack),mix:PARAMS.map(p=>p[1]),pan:Array(8).fill(0),send:Array(8).fill(.5),
     bpm:100,root:9,scale:0,sound:PIANO,metro:false,oct:0});
-  demoView();startTransport(-16);runDemo(-16);
+  if(lesson){S.bpm=90;demo.lesson={stage:0,phase:"wait",i:0}}
+  demoView();
+  if(lesson)lessonSay();else{startTransport(-16);runDemo(-16)}
 }
-function runDemo(p){while(demo&&demo.next<DEMO.length&&p>=DEMO[demo.next][0])DEMO[demo.next++][1]()}
-function endDemo(finished){
+function runDemo(p){if(demo&&demo.lesson)return runLesson(p);while(demo&&demo.next<DEMO.length&&p>=DEMO[demo.next][0])DEMO[demo.next++][1]()}
+function endDemo(finished,text){
   if(!demo)return;
   stopTransport();
   if(finished===true){ // 마지막 화음으로 마무리
@@ -633,13 +637,58 @@ function endDemo(finished){
   }
   Object.assign(S,demo.saved);demo=null;
   demoView();save();
-  say(finished===true?"끝! 이제 ○를 누르고 네 번 센 다음, 빨간 패드부터 따라 해 보세요.":"시연을 멈췄어요.");
+  say(text||(finished===true?"끝! 이번에는 따라 하기를 눌러 직접 쳐 보세요.":"멈췄어요."));
 }
 function demoView(){
   document.body.classList.toggle("demo",!!demo);
-  $("demo").textContent=demo?"그만 보기":"연주 시범 보기 (1분)";
+  const l=!!(demo&&demo.lesson);
+  $("demo").textContent=demo?"그만 보기":"연주 시범 보기 (1분)";$("demo").hidden=l;
+  $("lesson").textContent=l?"그만하기":"따라 하기";$("lesson").hidden=!!demo&&!l;
   sliders.forEach((el,i)=>el.value=S.mix[i]);applyMix();syncUI();
 }
+
+/* ---------- 따라 하기 ---------- */
+// wait: 깜빡이는 패드를 누를 때까지 기다린다, pause: 마지막 음을 듣는 잠깐, play: 지금까지 쌓은 것을 제 박자로 반복한다
+const LESSON=[
+  {name:"드럼",len:16,notes:[[0,7,0,1,.95],[4,7,2,1,.8],[8,7,0,1,.95],[10,7,0,1,.8],[12,7,2,1,.8]]},
+  {name:"베이스",len:64,notes:[[0,3,0,12,.8],[16,3,1,12,.8],[32,2,0,12,.8],[48,3,2,12,.8]]},
+  {name:"코드",len:64,notes:[[0,1,0,14,.6],[16,1,2,14,.6],[32,0,2,14,.6],[48,1,3,14,.6]]},
+  {name:"멜로디",len:64,notes:[[0,4,4,7,.75],[8,5,5,7,.7],[16,5,4,7,.7],[24,4,4,7,.75],[32,4,5,7,.75],[40,5,4,7,.7],[48,5,5,7,.7],[56,4,5,7,.8]]}];
+const lessonTarget=()=>{const l=demo&&demo.lesson;return l&&l.phase==="wait"?LESSON[l.stage].notes[l.i]:null};
+function lessonSay(pre=""){
+  const l=demo.lesson,st=LESSON[l.stage],t=st.notes[l.i];
+  say(pre+(l.stage+1)+"단계 "+st.name+": 초록색으로 깜빡이는 "+pads.find(d=>d.r===t[1]&&d.c===t[2]).el.textContent+" 패드를 누르세요 ("+(l.i+1)+"/"+st.notes.length+")");
+}
+function lessonHit(match){
+  const t=lessonTarget();
+  if(!t)return;
+  if(!match(t))return lessonSay("괜찮아요, 다시! ");
+  const l=demo.lesson;
+  if(++l.i<LESSON[l.stage].notes.length)return lessonSay();
+  l.phase="pause";say("잘했어요! 이제 제 박자로 들어 볼게요.");
+  const d=demo;setTimeout(()=>{if(demo===d&&l.phase==="pause")lessonPlay()},900);
+}
+function lessonPlay(){
+  const l=demo.lesson;
+  stopTransport();
+  for(let i=0;i<=l.stage;i++)S.tracks[i]={state:"play",s0:0,len:LESSON[i].len,at:i,ev:LESSON[i].notes.map(([pos,r,c,dur,vel])=>({r,c,oct:0,vel,snd:PIANO,pos,dur,from:0}))};
+  l.phase="play";l.jam=false;
+  startTransport(-16);
+  say("네 번 센 뒤 "+LESSON[l.stage].name+" 소리가 나와요. 먼저 들어 보세요.");
+}
+function runLesson(p){
+  const l=demo.lesson,last=l.stage===LESSON.length-1,turn=l.stage?64:32;
+  if(l.phase!=="play")return;
+  if(!l.jam&&p>=turn){l.jam=true;say(last?"완성! 불빛에 맞춰 같이 쳐 보세요. 끝내려면 ○를 누르세요.":"이번에는 불빛에 맞춰 같이 쳐 보세요. ○를 누르면 바로 다음 단계로 가요.")}
+  if(!last&&p>=turn*2)lessonNext();
+}
+function lessonNext(){
+  const l=demo.lesson;
+  if(l.stage===LESSON.length-1)return endDemo(false,"축하해요, 한 곡을 쌓았어요! 이제 ○를 누르고 내 연주를 녹음해 보세요.");
+  stopTransport();
+  l.stage++;l.i=0;l.phase="wait";lessonSay();
+}
+function lessonSkip(){demo.lesson.phase==="play"?lessonNext():lessonPlay()}
 
 /* ---------- 건반 (런치키 등) ---------- */
 let pedal=false,sustained=[];
@@ -650,6 +699,7 @@ function keyDown(midi,vel){
   if(!ctx||held.has(k))return;
   const v=.3+.7*vel;route(8,"melody");
   held.set(k,{stop:voice(PRESET[SOUND_KEYS[S.sound]],midi,ctx.currentTime,v),rec:recordHit({midi,root:rootOffset()},v)});
+  lessonHit(t=>{const m=pitches(t[1],t[2]);return !!m&&m.length===1&&m[0]===midi});
 }
 function keyUp(midi){
   const k="m"+midi,h=held.get(k);held.delete(k);
@@ -816,7 +866,11 @@ function colorOf(r,c,now,p){
     return t.state==="play"?C.green:t.state==="mute"?C.muted:C.off;
   }
   if(held.has(r+","+c)||flashes.some(f=>f.r===r&&f.c===c&&f.on<=now&&f.off>now))return C.hit;
-  const z=zone(r,c);
+  const z=zone(r,c),t=lessonTarget();
+  if(t){ // 누를 패드만 눈에 띄게, 다른 악기는 끈다
+    if(t[1]===r&&t[2]===c)return blink?C.green:C.off;
+    if(z!==zone(t[1],t[2]))return C.off;
+  }
   if(z!=="melody")return C[z];
   const m=pitches(r,c)[0];
   if(held.has("m"+m)||flashes.some(f=>f.midi===m&&f.on<=now&&f.off>now))return C.hit;
@@ -904,6 +958,7 @@ for(const k of["bpm","root","scale","sound","bars","quant","vol","led"])$(k).onc
 $("vol").oninput=e=>{S.vol=+e.target.value;applyVol()};
 $("model").onchange=()=>{if(midi){release();connect()}$("model").blur()};
 $("demo").onclick=()=>{$("demo").blur();demo?endDemo():startDemo()};
+$("lesson").onclick=()=>{$("lesson").blur();demo?endDemo():startDemo(true)};
 $("easy").onclick=()=>{$("easy").blur();setEasy(!S.easy)};
 $("fresh").onclick=()=>{
   $("fresh").blur();endDemo();
