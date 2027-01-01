@@ -66,7 +66,7 @@ Novation 런치패드와 런치키로 드럼·베이스·코드·멜로디를 �
 
 ## 피아노 소리 출처
 
-[Salamander Grand Piano V3](https://archive.org/details/SalamanderGrandPianoV3), Alexander Holm, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). 일부 음만 골라 6초로 줄이고 다시 압축했습니다.
+[Salamander Grand Piano V3](https://archive.org/details/SalamanderGrandPianoV3), Alexander Holm, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). 한 가지 세기의 녹음만 골라 앞 6초로 줄였습니다.
 
 ## 바흐 악보 출처
 
