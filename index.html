@@ -25,6 +25,12 @@ select,input{width:100%;font:inherit;color:var(--text);accent-color:var(--accent
 select,input[type=number]{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:7px 8px}
 ol,ul{margin:0;padding-left:20px;color:var(--sub)}li{margin:4px 0}
 b{color:var(--text)}
+#mixer{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px 16px}
+#mixer label{display:block;margin:4px 0;font-size:13px;border-radius:6px}
+#mixer label.learn{color:var(--accent);outline:2px solid var(--accent);outline-offset:3px}
+#mixer input{display:block}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px;color:var(--sub)}
+button.sub{font:inherit;color:var(--text);background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:7px 12px;cursor:pointer}
 </style>
 </head>
 <body>
@@ -33,6 +39,9 @@ b{color:var(--text)}
   <h1>런치패드 비트 메이커</h1>
   <p id="status" role="status">시작을 누르면 소리가 켜지고 런치패드와 건반을 찾습니다.</p>
   <div id="board"></div>
+  <h2>소리와 음량</h2>
+  <div id="mixer"></div>
+  <div class="row"><button class="sub" id="learn">런치키 노브·페이더 맞추기</button><button class="sub" id="skip" hidden>건너뛰기</button><span id="learnText" role="status"></span></div>
 </section>
 <aside>
   <button class="act" id="start">시작하고 기기 연결</button>
@@ -53,7 +62,7 @@ b{color:var(--text)}
     <li><b>지우기</b>를 누르고 트랙을 누르면 지워집니다.</li>
   </ol>
   <h2>런치키</h2>
-  <ul><li>건반: 선택한 멜로디 음색으로 연주</li><li>드럼 모드 패드: 드럼 16종</li><li>서스테인 페달 지원, 모두 루프에 녹음됩니다.</li></ul>
+  <ul><li>건반: 선택한 멜로디 음색으로 연주</li><li>드럼 모드 패드: 드럼 16종</li><li>서스테인 페달 지원, 연주는 모두 루프에 녹음됩니다.</li><li>노브 8개: 소리 조절</li><li>페이더 1~8: 트랙 음량, 9: 전체 음량</li></ul>
   <h2>컴퓨터 키보드</h2>
   <ul><li>드럼: 1234 · QWER · ASDF · ZXCV</li><li>멜로디: 7890 · UIOP · JKL; · M,./</li><li>스페이스바: 재생/정지</li></ul>
 </aside>
@@ -80,7 +89,11 @@ const DRUMS=[
   ["클랩","림샷","클로즈 햇","오픈 햇"],
   ["킥","808 킥","스네어","스냅"]];
 const emptyTrack=()=>({state:"empty",s0:0,len:16,ev:[]}); // empty | rec | play | mute
-const S={bpm:96,root:9,scale:0,sound:0,bars:2,quant:1,vol:70,oct:0,metro:true,tracks:Array.from({length:8},emptyTrack)};
+// 노브 1~8, 페이더 1~8(트랙), 페이더 9(전체 음량) 순서. 값은 0~1이고 음량은 0.8이 원래 크기다.
+const PARAMS=[["필터",1],["공명",0],["잔향",.3],["딜레이",0],["드럼 음량",.8],["베이스 음량",.8],["코드 음량",.8],["멜로디 음량",.8],
+  ...Array.from({length:8},(_,i)=>["트랙 "+(i+1)+" 음량",.8])];
+const MASTER=PARAMS.length;
+const S={mix:PARAMS.map(p=>p[1]),cc:{},bpm:96,root:9,scale:0,sound:0,bars:2,quant:1,vol:70,oct:0,metro:true,tracks:Array.from({length:8},emptyTrack)};
 const KEY="launchpad-beat";
 try{
   const d=JSON.parse(localStorage.getItem(KEY));
@@ -89,10 +102,16 @@ try{
     Object.assign(S,d);
   }
 }catch(e){}
+let saveTimer;
+function saveSoon(){clearTimeout(saveTimer);saveTimer=setTimeout(save,400)}
 function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
 
 /* ---------- 소리 ---------- */
-let ctx,master,wet,noiseBuf;
+// out은 지금 만드는 소리가 나갈 곳. 트랙(8은 실시간 연주)과 악기별로 음량 노드가 따로 있다.
+let ctx,master,wet,noiseBuf,filter,reverbGain,delay,delayGain,click,out,chans;
+const ZONES=["drum","bass","chord","melody"];
+const route=(track,z)=>{out=chans[track][ZONES.indexOf(z)]};
+const gainTo=dest=>{const g=ctx.createGain();g.connect(dest);return g};
 function initAudio(){
   if(ctx)return ctx.resume();
   ctx=new AudioContext({latencyHint:"interactive"});
@@ -104,16 +123,38 @@ function initAudio(){
   const d=noiseBuf.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;
   const ir=ctx.createBuffer(2,ctx.sampleRate*1.8,ctx.sampleRate);
   for(let ch=0;ch<2;ch++){const x=ir.getChannelData(ch);for(let i=0;i<x.length;i++)x[i]=(Math.random()*2-1)*Math.pow(1-i/x.length,3)}
-  wet=ctx.createConvolver();wet.buffer=ir;
-  const wg=ctx.createGain();wg.gain.value=.3;wet.connect(wg).connect(master);
-  applyVol();
+  filter=ctx.createBiquadFilter();filter.type="lowpass";filter.connect(master);
+  reverbGain=gainTo(filter);delayGain=gainTo(filter);
+  wet=ctx.createGain();
+  const conv=ctx.createConvolver();conv.buffer=ir;wet.connect(conv).connect(reverbGain);
+  delay=ctx.createDelay(2);wet.connect(delay).connect(delayGain);
+  const fb=gainTo(delay);fb.gain.value=.4;delay.connect(fb);
+  chans=Array.from({length:9},()=>ZONES.map(()=>({dry:gainTo(filter),wet:gainTo(wet)})));
+  click={dry:master};
+  applyVol();applyMix();
   return ctx.resume();
 }
-function applyVol(){if(master)master.gain.value=Math.pow(S.vol/100,2)}
+const glide=(param,v)=>param.setTargetAtTime(v,ctx.currentTime,.015);
+function applyVol(){if(ctx)glide(master.gain,Math.pow(S.vol/100,2))}
+function applyMix(){
+  if(!ctx)return;
+  const m=S.mix,lev=v=>Math.pow(v/.8,2);
+  glide(filter.frequency,80*Math.pow(250,m[0]));glide(filter.Q,m[1]*18);
+  glide(reverbGain.gain,m[2]);glide(delayGain.gain,m[3]*.8);
+  chans.forEach((row,t)=>row.forEach((ch,z)=>{
+    const v=lev(m[4+z])*(t<8?lev(m[8+t]):1);
+    glide(ch.dry.gain,v);glide(ch.wet.gain,v);
+  }));
+}
+function setParam(i,v){
+  if(i===MASTER){S.vol=Math.round(v*100);$("vol").value=S.vol;applyVol()}
+  else{S.mix[i]=v;sliders[i].value=v;applyMix()}
+  saveSoon();
+}
 function env(t,peak,decay,send){
   const g=ctx.createGain();
   g.gain.setValueAtTime(peak,t);g.gain.exponentialRampToValueAtTime(.0001,t+decay);
-  g.connect(master);if(send)g.connect(wet);return g;
+  g.connect(out.dry);if(send)g.connect(out.wet);return g;
 }
 function tone(t,type,f0,f1,sweep,peak,decay,send){
   const o=ctx.createOscillator();o.type=type;
@@ -156,7 +197,7 @@ function voice(p,midi,t,vel){
   lp.type="lowpass";lp.frequency.setValueAtTime(p.cut,t);lp.frequency.exponentialRampToValueAtTime(p.end,t+p.d);
   g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(peak,t+p.a);
   g.gain.setTargetAtTime(peak*p.s,t+p.a,p.d/3);
-  lp.connect(g);g.connect(master);if(p!==PRESET.bass)g.connect(wet);
+  lp.connect(g);g.connect(out.dry);if(p!==PRESET.bass)g.connect(out.wet);
   const os=p.w.map((w,i)=>{
     const o=ctx.createOscillator();o.type=w;o.frequency.value=f*(i&&p.mult||1);o.detune.value=i?p.det:-p.det;
     o.connect(lp);o.start(t);return o;
@@ -184,8 +225,8 @@ function pitches(r,c,oct=S.oct){
     case"chord":{const d=(1-r)*4+c;return[0,2,4].map(k=>48+root+deg(sc.parent,d+k))}
   }
 }
-function soundPad(r,c,t,vel,snd,oct){
-  const z=zone(r,c);
+function soundPad(r,c,t,vel,snd,oct,track=8){
+  const z=zone(r,c);route(track,z);
   if(z==="drum"){DRUM_FN[(r-4)*4+c](t,vel);return null}
   const p=z==="melody"?PRESET[SOUND_KEYS[snd]]:PRESET[z];
   const stops=pitches(r,c,oct).map(m=>voice(p,m,t,vel));
@@ -223,7 +264,8 @@ function tick(){
   });
 }
 function scheduleStep(n,t){
-  if(n%4===0&&(n<0||S.metro))tone(t,"square",n%16===0?1600:1000,n%16===0?1600:1000,0,.12,.04);
+  delay.delayTime.setTargetAtTime(stepDur()*3,t,.05); // 점8분음표 딜레이
+  if(n%4===0&&(n<0||S.metro)){out=click;tone(t,"square",n%16===0?1600:1000,n%16===0?1600:1000,0,.12,.04)}
   if(n<0)return;
   for(const tr of S.tracks){
     if(tr.state!=="play"&&tr.state!=="rec")continue;
@@ -233,7 +275,8 @@ function scheduleStep(n,t){
       const at=t+(e.pos-k)*stepDur(),len=e.dur*stepDur();
       // 건반 음도 패드처럼 키를 바꾸면 함께 조옮김된다
       const midi=e.midi===undefined?undefined:e.midi+rootOffset()-e.root;
-      const stop=midi===undefined?soundPad(e.r,e.c,at,e.vel,e.snd,e.oct||0):voice(PRESET[SOUND_KEYS[e.snd]],midi,at,e.vel);
+      route(S.tracks.indexOf(tr),"melody");
+      const stop=midi===undefined?soundPad(e.r,e.c,at,e.vel,e.snd,e.oct||0,S.tracks.indexOf(tr)):voice(PRESET[SOUND_KEYS[e.snd]],midi,at,e.vel);
       if(stop)stop(at+len);
       flashes.push({r:e.r,c:e.c,midi,on:at,off:at+Math.max(.09,stop?len:0)});
     }
@@ -372,7 +415,7 @@ const KEY_DRUMS=[12,9,14,8,15,4,10,5,7,6,11,13,2,0,3,1];
 function keyDown(midi,vel){
   const k="m"+midi;
   if(!ctx||held.has(k))return;
-  const v=.3+.7*vel;
+  const v=.3+.7*vel;route(8,"melody");
   held.set(k,{stop:voice(PRESET[SOUND_KEYS[S.sound]],midi,ctx.currentTime,v),rec:recordHit({midi,root:rootOffset()},v)});
 }
 function keyUp(midi){
@@ -383,9 +426,32 @@ function setPedal(on){
   pedal=on;
   if(!on){sustained.forEach(finish);sustained=[]}
 }
+// 번호는 모델과 설정마다 달라서, 직접 맞춘 값(S.cc)을 먼저 쓰고 없으면 흔한 기본 번호를 쓴다
+function defaultParam(n){return n>=21&&n<=28?n-21:n>=41&&n<=48?n-33:n===7?MASTER:-1}
+let learning=-1,learned={};
+function onControl(ch,n,v){
+  if(n>=120)return; // 채널 모드 메시지
+  const k=ch+":"+n;
+  if(learning>=0){
+    if(k in learned)return;
+    learned[k]=learning;setParam(learning,v/127);return learnStep(learning+1);
+  }
+  let i=S.cc[k];
+  if(i===undefined){i=defaultParam(n);if(i<0||Object.values(S.cc).includes(i))return}
+  setParam(i,v/127);
+}
+function learnStep(i){
+  const end=i<0||i>MASTER;
+  if(i>MASTER){S.cc=learned;save()}
+  learning=end?-1:i;
+  $("learn").textContent=end?"런치키 노브·페이더 맞추기":"취소";
+  $("skip").hidden=end;
+  $("learnText").textContent=end?(i>MASTER?"맞추기를 마쳤어요.":""):(i<8?"노브 "+(i+1):"페이더 "+(i-7))+" 차례예요. 끝까지 움직여 주세요 ("+(i<MASTER?PARAMS[i][0]:"전체 음량")+")";
+  sliders.forEach((el,k)=>el.parentElement.classList.toggle("learn",k===learning));
+}
 function onKeyboard(ev){
   const[st,n,v]=ev.data,type=st&0xF0,on=type===0x90&&v>0;
-  if(type===0xB0&&n===64)return setPedal(v>=64);
+  if(type===0xB0)return n===64?setPedal(v>=64):onControl(st&15,n,v);
   if(type!==0x90&&type!==0x80)return;
   if((st&15)===9){
     const d=KEY_DRUMS[n-36];if(d===undefined)return;
@@ -560,6 +626,20 @@ function frame(){
 }
 
 /* ---------- 설정 UI ---------- */
+const sliders=PARAMS.map(([name],i)=>{
+  const l=document.createElement("label"),el=document.createElement("input");
+  el.type="range";el.min=0;el.max=1;el.step=.01;el.value=S.mix[i];
+  el.oninput=()=>setParam(i,+el.value);
+  el.ondblclick=()=>setParam(i,PARAMS[i][1]);
+  l.append(name,el);$("mixer").append(l);return el;
+});
+$("learn").onclick=()=>{
+  $("learn").blur();
+  if(learning>=0)return learnStep(-1);
+  if(!midi){$("learnText").textContent="먼저 시작하고 기기 연결 버튼으로 기기를 연결해 주세요.";return}
+  learned={};learnStep(0);
+};
+$("skip").onclick=()=>{$("skip").blur();learnStep(learning+1)};
 function fill(id,names){names.forEach((n,i)=>$(id).add(new Option(n,i)))}
 fill("root",ROOTS);fill("scale",SCALES.map(s=>s.name));fill("sound",SOUNDS);
 for(const k in MODELS)$("model").add(new Option(MODELS[k].name,k));
@@ -585,7 +665,7 @@ const KEYS={};
 KEYS.Space=[-1,0];
 onkeydown=e=>{
   if(e.repeat&&KEYS[e.code]&&held.size)return e.preventDefault();
-  if(e.ctrlKey||e.metaKey||e.altKey||/INPUT|SELECT/.test(e.target.tagName)||!KEYS[e.code]||!ctx)return;
+  if(e.ctrlKey||e.metaKey||e.altKey||(/INPUT|SELECT/.test(e.target.tagName)&&e.target.type!=="range")||!KEYS[e.code]||!ctx)return;
   if(e.code==="Space"&&e.target.tagName==="BUTTON")return;
   e.preventDefault();down(...KEYS[e.code]);
 };
