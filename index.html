@@ -48,6 +48,7 @@ button.sub{font:inherit;color:var(--text);background:var(--panel);border:1px sol
 </section>
 <aside>
   <button class="act" id="start">시작하고 기기 연결</button>
+  <div class="row"><button class="sub" id="bye" hidden>연결 해제 (새로고침·종료 전에 누르세요)</button></div>
   <h2>설정</h2>
   <label>템포 <input id="bpm" type="number" min="60" max="180"></label>
   <label>키 <select id="root"></select></label>
@@ -544,6 +545,7 @@ const MODELS={
   mk2:{name:"Launchpad MK2",re:/Launchpad MK2/i,id:0x18,init:[[0x22,0]]},
   pro:{name:"Launchpad Pro",re:/Launchpad Pro/i,id:0x10,init:[[0x21,1],[0x2C,3]],side:true},
   legacy:{name:"Launchpad Mini / S (구형)",re:/Launchpad/i,legacy:true}};
+let ledAt=0;
 let midi,dev=null,model=null,sent={};
 const sx=(...b)=>[0xF0,0,0x20,0x29,2,model.id,...b,0xF7];
 function send(msg){if(dev)for(const o of dev.outs)try{o.send(msg)}catch(e){console.warn("MIDI 전송 실패",o.name,e)}}
@@ -558,6 +560,7 @@ function release(){
   }
 }
 function connect(){
+  if(!midi)return;
   // 일부 모델은 포트가 여러 개다. DAW 전용과 외부 MIDI 단자(구형 프로는 세 번째 포트)만 빼고 모두 사용하고 중복 입력은 held가 거른다.
   const mine=p=>p.state==="connected"&&detect(p.name||"")&&!/DAW|DIN|MIDI Port|MIDI(IN|OUT)3/i.test(p.name);
   const ins=[...midi.inputs.values()].filter(mine),outs=[...midi.outputs.values()].filter(mine);
@@ -571,7 +574,7 @@ function connect(){
     dev=null;setStatus((keyText&&keyText+". ")+"런치패드를 찾지 못했어요. USB를 꽂으면 자동으로 연결됩니다. 화면과 키보드로도 연주할 수 있어요.","warn");return;
   }
   const kind=$("model").value==="auto"?detect(ins[0].name):$("model").value;
-  model=MODELS[kind];dev={ins,outs};sent={};
+  model=MODELS[kind];dev={ins,outs};sent={};ledAt=performance.now()+200; // 모드 전환 뒤 잠시 기다렸다가 LED를 켠다
   $("board").classList.toggle("solo",!!model.solo);$("board").classList.toggle("noside",!model.side);
   if(!model.side)mode="arm";
   labels();
@@ -595,10 +598,25 @@ function onMidi(ev){
 // 연결된 모델에 실제로 있는 버튼인지
 const hasLed=({r,c})=>r===9?!!model.solo:r===8||c<0?!!model.side:true;
 function ledId(r,c){if(r===9)return 101+c;return r<0&&model.id===0x18?104+c:(8-r)*10+c+1}
+const LED_BATCH=16; // 한 메시지에 담는 LED 수. 큰 SysEx를 피한다
 function sendRGB(list){
-  if(list.length>64){sendRGB(list.slice(0,64));return sendRGB(list.slice(64))} // 한 메시지에 담는 LED 수 제한
+  if(list.length>LED_BATCH){sendRGB(list.slice(0,LED_BATCH));return sendRGB(list.slice(LED_BATCH))}
   if(model.v3)send(sx(3,...list.flatMap(([id,rgb])=>[3,id,...rgb])));
   else send(sx(0x0B,...list.flatMap(([id,rgb])=>[id,...rgb.map(x=>x>>1)])));
+}
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+async function disconnect(){
+  if(!midi)return;
+  const m=midi,ports=[...m.inputs.values(),...m.outputs.values()];
+  $("bye").disabled=true;
+  m.onstatechange=null;
+  for(const i of m.inputs.values())i.onmidimessage=null;
+  const d=dev;dev=null;await wait(100); // 보내던 LED 신호가 끝나기를 기다린다
+  dev=d;release();dev=null;await wait(400);
+  await Promise.allSettled(ports.map(p=>p.close?.()));
+  midi=null;
+  $("bye").disabled=false;$("bye").hidden=true;$("start").textContent="기기 연결";
+  setStatus("연결을 해제했어요. 이제 새로고침하거나 창을 닫아도 됩니다.");
 }
 async function initMidi(){
   if(!navigator.requestMIDIAccess){setStatus("이 브라우저는 런치패드 연결을 지원하지 않아요. 데스크톱 크롬이나 엣지로 열어 주세요.","warn");return}
@@ -615,6 +633,7 @@ async function initMidi(){
     if(ports()===last)return;
     last=ports();clearTimeout(timer);timer=setTimeout(connect,300);
   };
+  $("bye").hidden=false;
   connect();
 }
 
@@ -674,7 +693,6 @@ function labels(){
     el.textContent=s;
   }
 }
-let ledAt=0;
 function frame(){
   const now=ctx?heardNow():performance.now()/1000,p=running?posAt(now):0,diff=[],ms=performance.now();
   // LED 신호는 초당 25번까지만 모아서 보낸다
@@ -686,7 +704,7 @@ function frame(){
       d.last=col;
       d.el.style.background=`rgb(${col[0].map(x=>Math.round(30+225*Math.pow(x/127,.6))).join()})`;
     }
-    if(ledTurn&&hasLed(d)&&sent[k]!==col){sent[k]=col;diff.push([d.r,d.c,col])}
+    if(ledTurn&&diff.length<LED_BATCH&&hasLed(d)&&sent[k]!==col){sent[k]=col;diff.push([d.r,d.c,col])}
   }
   if(diff.length){
     if(model.legacy)for(const[r,c,col]of diff)send(r<0?[0xB0,104+c,col[1]]:[0x90,r*16+c,col[1]]);
@@ -723,6 +741,7 @@ for(const k of["bpm","root","scale","sound","bars","quant","vol","led"])$(k).onc
 };
 $("vol").oninput=e=>{S.vol=+e.target.value;applyVol()};
 $("model").onchange=()=>{if(midi){release();connect()}$("model").blur()};
+$("bye").onclick=disconnect;
 $("start").onclick=async()=>{
   $("start").blur();
   await initAudio();
@@ -742,7 +761,8 @@ onkeydown=e=>{
 };
 onkeyup=e=>{if(KEYS[e.code])up(...KEYS[e.code])};
 onblur=()=>{for(const k in KEYS)up(...KEYS[k])};
-addEventListener("pagehide",()=>{save();release()});
+// 닫히는 중에 MIDI 신호를 보내면 맥 크롬이 통째로 꺼질 수 있어 저장만 한다. 불 끄기는 연결 해제 버튼이 맡는다.
+addEventListener("pagehide",save);
 build();syncUI();setInterval(tick,25);frame();
 </script>
 </body>
