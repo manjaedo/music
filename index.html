@@ -56,6 +56,7 @@ button.sub{font:inherit;color:var(--text);background:var(--panel);border:1px sol
   <label>루프 길이 <select id="bars"><option value="1">1마디</option><option value="2">2마디</option><option value="4">4마디</option></select></label>
   <label>박자 보정 <select id="quant"><option value="1">켜기 (16분음표)</option><option value="0">끄기</option></select></label>
   <label>음량 <input id="vol" type="range" min="0" max="100"></label>
+  <label>패드 LED <select id="led"><option value="1">켜기</option><option value="0">끄기 (문제 확인용)</option></select></label>
   <label>모델 <select id="model"><option value="auto">자동 인식</option></select></label>
   <h2>루프 만들기</h2>
   <ol>
@@ -104,7 +105,7 @@ const emptyTrack=()=>({state:"empty",s0:0,len:16,ev:[]}); // empty | rec | play 
 const PARAMS=[["필터",1],["공명",0],["잔향",.3],["딜레이",0],["드럼 음량",.8],["베이스 음량",.8],["코드 음량",.8],["멜로디 음량",.8],
   ...Array.from({length:8},(_,i)=>["트랙 "+(i+1)+" 음량",.8])];
 const MASTER=PARAMS.length;
-const S={mix:PARAMS.map(p=>p[1]),pan:Array(8).fill(0),send:Array(8).fill(.5),sel:0,cc:{},bpm:96,root:9,scale:0,sound:0,bars:2,quant:1,vol:70,oct:0,metro:true,tracks:Array.from({length:8},emptyTrack)};
+const S={mix:PARAMS.map(p=>p[1]),pan:Array(8).fill(0),send:Array(8).fill(.5),sel:0,cc:{},bpm:96,root:9,scale:0,sound:0,bars:2,quant:1,vol:70,led:1,oct:0,metro:true,tracks:Array.from({length:8},emptyTrack)};
 const KEY="launchpad-beat";
 try{
   const d=JSON.parse(localStorage.getItem(KEY));
@@ -148,13 +149,17 @@ function initAudio(){
   sends=pans.map(()=>gainTo(wet));
   chans=pans.map((n,t)=>ZONES.map(()=>({dry:gainTo(n),wet:gainTo(sends[t])})));
   click={dry:master};
-  applyVol();applyMix();
+  applyVol();applyMix();flushMix();
   return ctx.resume();
 }
 const glide=(param,v)=>param.setTargetAtTime(v,ctx.currentTime,.015);
 function applyVol(){if(ctx)glide(master.gain,Math.pow(S.vol/100,2))}
-function applyMix(){
-  if(!ctx)return;
+// 노브를 빠르게 돌려도 계산이 몰리지 않도록 tick에서 모아 한 번만 적용한다
+let mixDirty=false;
+function applyMix(){mixDirty=true}
+function flushMix(){
+  if(!ctx||!mixDirty)return;
+  mixDirty=false;
   const m=S.mix,lev=v=>Math.pow(v/.8,2);
   glide(filter.frequency,80*Math.pow(250,m[0]));glide(filter.Q,m[1]*18);
   glide(reverbGain.gain,m[2]);glide(delayGain.gain,m[3]*.8);
@@ -267,8 +272,10 @@ function stopTransport(){
   S.tracks.forEach((t,i)=>{if(t.state==="rec")S.tracks[i]=emptyTrack()});
 }
 function tick(){
+  flushMix();
   if(!running)return;
   const now=ctx.currentTime;
+  flashes=flashes.filter(f=>f.off>now-1); // 창이 가려져 화면 갱신이 멈춰도 쌓이지 않게
   while(nextTime<now+.1){
     if(nextTime>now-.05)scheduleStep(nextStep,nextTime);
     nextStep++;nextTime+=stepDur();
@@ -551,8 +558,8 @@ function release(){
   }
 }
 function connect(){
-  // 일부 모델은 포트가 여러 개다. DAW 전용과 외부 MIDI 단자만 빼고 모두 사용하고 중복 입력은 held가 거른다.
-  const mine=p=>p.state==="connected"&&detect(p.name||"")&&!/DAW|DIN/i.test(p.name);
+  // 일부 모델은 포트가 여러 개다. DAW 전용과 외부 MIDI 단자(구형 프로는 세 번째 포트)만 빼고 모두 사용하고 중복 입력은 held가 거른다.
+  const mine=p=>p.state==="connected"&&detect(p.name||"")&&!/DAW|DIN|MIDI Port|MIDI(IN|OUT)3/i.test(p.name);
   const ins=[...midi.inputs.values()].filter(mine),outs=[...midi.outputs.values()].filter(mine);
   // 런치패드가 아닌 입력은 모두 건반으로 쓴다
   const keys=[...midi.inputs.values()].filter(p=>p.state==="connected"&&!detect(p.name||"")&&!/DAW|DIN|InControl|Through/i.test(p.name||""));
@@ -667,8 +674,11 @@ function labels(){
     el.textContent=s;
   }
 }
+let ledAt=0;
 function frame(){
-  const now=ctx?heardNow():performance.now()/1000,p=running?posAt(now):0,diff=[];
+  const now=ctx?heardNow():performance.now()/1000,p=running?posAt(now):0,diff=[],ms=performance.now();
+  // LED 신호는 초당 25번까지만 모아서 보낸다
+  const ledTurn=dev&&S.led&&ms-ledAt>=40;if(ledTurn)ledAt=ms;
   flashes=flashes.filter(f=>f.off>now);
   for(const d of pads){
     const col=colorOf(d.r,d.c,now,p),k=d.r+","+d.c;
@@ -676,7 +686,7 @@ function frame(){
       d.last=col;
       d.el.style.background=`rgb(${col[0].map(x=>Math.round(30+225*Math.pow(x/127,.6))).join()})`;
     }
-    if(dev&&hasLed(d)&&sent[k]!==col){sent[k]=col;diff.push([d.r,d.c,col])}
+    if(ledTurn&&hasLed(d)&&sent[k]!==col){sent[k]=col;diff.push([d.r,d.c,col])}
   }
   if(diff.length){
     if(model.legacy)for(const[r,c,col]of diff)send(r<0?[0xB0,104+c,col[1]]:[0x90,r*16+c,col[1]]);
@@ -703,10 +713,11 @@ $("skip").onclick=()=>{$("skip").blur();learnStep(learning+1)};
 function fill(id,names){names.forEach((n,i)=>$(id).add(new Option(n,i)))}
 fill("root",ROOTS);fill("scale",SCALES.map(s=>s.name));fill("sound",SOUNDS);
 for(const k in MODELS)$("model").add(new Option(MODELS[k].name,k));
-function syncUI(){for(const k of["bpm","root","scale","sound","bars","quant","vol"])$(k).value=S[k];labels()}
-for(const k of["bpm","root","scale","sound","bars","quant","vol"])$(k).onchange=e=>{
+function syncUI(){for(const k of["bpm","root","scale","sound","bars","quant","vol","led"])$(k).value=S[k];labels()}
+for(const k of["bpm","root","scale","sound","bars","quant","vol","led"])$(k).onchange=e=>{
   k==="bpm"?setBpm(+e.target.value):S[k]=+e.target.value;
   if(k==="vol")applyVol();
+  if(k==="led"){sent={};if(!S.led&&dev&&!model.legacy&&midi.sysexEnabled)sendRGB(pads.filter(hasLed).map(d=>[ledId(d.r,d.c),[0,0,0]]))}
   syncUI();save();
   if(e.target.tagName==="SELECT")e.target.blur(); // 바로 키보드 연주로 돌아가도록
 };
