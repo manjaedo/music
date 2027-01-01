@@ -27,7 +27,8 @@ header #status{margin:0}
 body:not(.haskeys) #keysBox,body:not(.onlykeys) #keyPanel,body:not(.easy) #keyPanel{display:none}
 body.onlykeys.easy #board{display:none}
 #keysBox>div{background:#0c0d0f;border:1px solid var(--line);padding:12px}
-#keyPanel{display:grid;grid-template-columns:minmax(0,300px) minmax(0,1fr) auto;gap:28px;align-items:end;border-radius:14px 14px 0 0;border-bottom:0!important}
+body.onlykeys.easy main{max-width:1240px}
+#keyPanel{display:grid;grid-template-columns:80px minmax(0,300px) 24px minmax(0,1fr) auto;gap:10px;align-items:end;border-radius:14px 14px 0 0;border-bottom:0!important}
 @media(max-width:820px){#keyPanel{grid-template-columns:minmax(0,1fr)}}
 #keyFaders,#keyTracks{display:grid;grid-template-columns:repeat(8,minmax(0,1fr)) 8px minmax(0,1fr);gap:4px}
 #keyFaders>:last-child{grid-column:10}
@@ -36,18 +37,30 @@ body.onlykeys.easy #board{display:none}
 .fader{position:relative;height:104px;cursor:ns-resize;touch-action:none}
 .fader::before{content:"";position:absolute;left:calc(50% - 2px);top:0;bottom:0;width:4px;border-radius:2px;background:#33383e}
 .fader b{position:absolute;left:12%;right:12%;height:14px;margin-bottom:-7px;border-radius:3px;background:#c9ced3;border-bottom:3px solid #888}
-#keyKnobs,#keyPads{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:6px}
+#keyKnobs,#keyPads{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:4px}
 #keyKnobs{margin-bottom:8px}
 .knob{text-align:center;font-size:11px;line-height:1.3;color:var(--sub);cursor:ns-resize;touch-action:none;white-space:nowrap}
 .knob b{display:block;position:relative;width:32px;height:32px;margin:0 auto 4px;border-radius:50%;background:#33383e;border:2px solid #5a6169}
 .knob b::after{content:"";position:absolute;left:calc(50% - 1.5px);top:1px;width:3px;height:11px;border-radius:2px;background:#fff}
-#keyPads .pad{aspect-ratio:auto;height:44px}
-#keyButtons{display:grid;grid-template-columns:repeat(6,40px);gap:6px;text-align:center;font-size:11px;color:var(--sub);white-space:nowrap}
-#keyButtons button{display:block;width:40px;height:34px;border:0;border-radius:6px;font-size:14px;color:#fff;background:#222;cursor:pointer;margin-bottom:4px;padding:0}
-#keyButtons button:disabled{cursor:default;color:#666}
-#pianoWrap{border-radius:14px;overflow-x:auto}
+#keyPads .pad{aspect-ratio:auto;height:44px;font-size:11px;line-height:1.2;padding:0}
+#keyPads,#keyButtons{word-break:keep-all}
+#keyCenter{display:grid;grid-template-columns:minmax(0,1fr) 34px;gap:0 8px;align-items:end}
+#keyRound,#keyIn{display:grid;gap:6px}
+.kb{border:0;border-radius:6px;padding:0;color:#fff;background:#3a3f45;font:600 12px/1.1 system-ui;height:26px;width:100%;cursor:pointer;touch-action:none}
+#keyRound .kb{height:34px;width:34px;border-radius:50%;margin:5px 0}
+#keyIn{height:150px;align-content:space-between}
+#keyLed{background:#160606;color:#ff3b2f;font:700 26px/38px ui-monospace,Menlo,monospace;text-align:right;padding:0 8px;border-radius:4px}
+#keyLeft{display:grid;grid-template-columns:1fr 1fr;gap:4px;text-align:center;font-size:11px;color:var(--sub)}
+#keyLeft>.wide{grid-column:1/-1}
+#wheels{display:none;gap:8px;flex:none;text-align:center;font-size:11px;color:var(--sub)}
+body.onlykeys.easy #wheels{display:flex}
+.wheel{position:relative;width:30px;height:150px;border-radius:12px;background:linear-gradient(#111,#4a5057,#111);cursor:ns-resize;touch-action:none;margin-bottom:4px}
+.wheel b{position:absolute;left:3px;right:3px;height:12px;margin-bottom:-6px;border-radius:4px;background:#e9e4d6}
+#keyButtons{display:grid;grid-template-columns:repeat(6,38px);gap:4px;align-items:start;text-align:center;font-size:10px;line-height:1.25;color:var(--sub)}
+#keyButtons button{display:block;width:38px;height:30px;border:0;border-radius:6px;font-size:12px;color:#fff;background:#222;cursor:pointer;margin-bottom:4px;padding:0}
+#pianoWrap{border-radius:14px;overflow-x:auto;display:flex;gap:14px}
 body.onlykeys.easy #pianoWrap{border-radius:0 0 14px 14px}
-#piano{position:relative;display:flex;height:120px;min-width:760px;touch-action:none;user-select:none;-webkit-user-select:none}
+#piano{flex:1;position:relative;display:flex;height:120px;min-width:760px;touch-action:none;user-select:none;-webkit-user-select:none}
 body.onlykeys.easy #piano{height:190px}
 #piano i{flex:1;background:#f4f4f2;border:1px solid #777;border-radius:0 0 4px 4px;cursor:pointer;display:flex;align-items:end;justify-content:center;font:600 10px/1.8 system-ui;color:#555}
 #piano i.b{position:absolute;top:0;width:1.7%;height:62%;background:#191a1c;border-color:#000;z-index:1}
@@ -89,11 +102,13 @@ button.sub{font:inherit;color:var(--text);background:var(--panel);border:1px sol
 </section>
 <section id="keysBox">
   <div id="keyPanel">
+    <div id="keyLeft"><div id="keyLed" class="wide">--</div><span class="wide">음색</span></div>
     <div><div id="keyFaders"></div><div id="keyTracks"></div></div>
-    <div><div id="keyKnobs"></div><div id="keyPads"></div></div>
+    <div id="keyIn"></div>
+    <div id="keyCenter"><div><div id="keyKnobs"></div><div id="keyPads"></div></div><div id="keyRound"></div></div>
     <div id="keyButtons"></div>
   </div>
-  <div id="pianoWrap"><div id="piano"></div></div>
+  <div id="pianoWrap"><div id="wheels"></div><div id="piano"></div></div>
 </section>
 <section>
   <div id="board"></div>
@@ -244,10 +259,27 @@ function initAudio(){
   sends=pans.map(()=>gainTo(wet));
   chans=pans.map((n,t)=>ZONES.map(()=>({dry:gainTo(n),wet:gainTo(sends[t])})));
   click={dry:master};
+  initBend();
   applyVol();applyMix();flushMix();
   pianoReady=loadPiano();
   return ctx.resume();
 }
+// 지금 직접 치는 음에만 걸리는 음높이 조절 (피치 휠 ±2반음, 모듈레이션은 떨림)
+let bendNode,vibrato,bendBus;
+function initBend(){
+  bendBus=ctx.createGain();
+  const idle=ctx.createGain();idle.gain.value=0;bendBus.connect(idle).connect(ctx.destination); // 연결이 없으면 브라우저가 값을 갱신하지 않는다
+  bendNode=ctx.createConstantSource();bendNode.offset.value=0;bendNode.connect(bendBus);bendNode.start();
+  const lfo=ctx.createOscillator();lfo.frequency.value=5.5;
+  vibrato=ctx.createGain();vibrato.gain.value=0;lfo.connect(vibrato).connect(bendBus);lfo.start();
+}
+function bendable(src){
+  if(out!==chans[8][3])return;
+  bendBus.connect(src.detune);
+  src.onended=()=>bendBus.disconnect(src.detune);
+}
+function setBend(v){if(ctx)bendNode.offset.setTargetAtTime(v*200,ctx.currentTime,.01);wheels["피치"]?.((v+1)/2)}
+function setMod(v){if(ctx)vibrato.gain.setTargetAtTime(v*45,ctx.currentTime,.02);wheels["모듈"]?.(v)}
 let pianoReady;
 const pianoNotes=[]; // {midi,buf,at} at은 앞쪽 무음을 건너뛴 시작 위치(초)
 function loadPiano(){
@@ -266,7 +298,7 @@ function pianoVoice(midi,t,vel){
   lp.type="lowpass";lp.frequency.value=900*Math.pow(18,vel); // 살살 치면 부드러운 소리
   g.gain.value=n.gain*vel;
   src.connect(lp).connect(g);g.connect(out.dry);g.connect(out.wet);
-  src.start(t,n.at);
+  bendable(src);src.start(t,n.at);
   let done=false;
   return at=>{
     if(done)return;done=true;
@@ -347,7 +379,7 @@ function voice(p,midi,t,vel){
   lp.connect(g);g.connect(out.dry);if(p!==PRESET.bass)g.connect(out.wet);
   const os=p.w.map((w,i)=>{
     const o=ctx.createOscillator();o.type=w;o.frequency.value=f*(i&&p.mult||1);o.detune.value=i?p.det:-p.det;
-    o.connect(lp);o.start(t);return o;
+    o.connect(lp);bendable(o);o.start(t);return o;
   });
   let done=false;
   return at=>{
@@ -536,6 +568,7 @@ const A={
   play:["재생",()=>running?stopTransport():startTransport(0),(p)=>running?(mod(p,4)<1?C.hit:C.green):C.dim],
   metro:["메트로놈",()=>{S.metro=!S.metro},()=>lit(S.metro)],
   slower:["템포 −",()=>tempo(-2)],
+  prevSound:["이전 음색",()=>{S.sound=mod(S.sound-1,SOUNDS.length);say("음색: "+SOUNDS[S.sound])}],
   faster:["템포 ＋",()=>tempo(2)],
   sound:["음색",()=>{S.sound=(S.sound+1)%SOUNDS.length;say("음색: "+SOUNDS[S.sound])}],
   scale:["스케일",()=>{S.scale=(S.scale+1)%SCALES.length;say("스케일: "+SCALES[S.scale].name)}],
@@ -790,6 +823,7 @@ function bachEvents(pc,hand){
 }
 function playBach(){
   const pc=piece();
+  keyShift=0;nameKeys();
   Object.assign(S,{bpm:pc.bpm,root:0,scale:3});
   startTransport(-2);
   for(const h of[0,1])S.tracks[h]={state:"play",s0:0,len:pc.end+48,at:h,ev:bachEvents(pc,h)};
@@ -823,10 +857,14 @@ let pedal=false,sustained=[];
 // 10번 채널 드럼 패드 36~51번 음을 DRUMS 순번으로 바꾼다
 const KEY_DRUMS=[12,9,14,8,15,4,10,5,7,6,11,13,2,0,3,1];
 function keyDown(midi,vel){
-  const k="m"+midi;
-  if(!ctx||held.has(k))return;
+  const k="m"+midi,old=held.get(k);
+  if(!ctx)return;
+  if(old){ // 두 포트로 겹쳐 온 신호는 거르고, 뗀 신호를 놓쳤던 건반은 새로 친다
+    if(performance.now()-old.at<40)return;
+    held.delete(k);finish(old);
+  }
   const v=.3+.7*vel;route(8,"melody");
-  held.set(k,{stop:voice(PRESET[SOUND_KEYS[S.sound]],midi,ctx.currentTime,v),rec:recordHit({midi,root:rootOffset()},v)});
+  held.set(k,{at:performance.now(),stop:voice(PRESET[SOUND_KEYS[S.sound]],midi,ctx.currentTime,v),rec:recordHit({midi,root:rootOffset()},v)});
   lessonHit(t=>{
     const m=pitches(t[1],t[2]);
     if(m&&m.length===1)return m[0]%12===midi%12; // 한 음은 어느 옥타브로 쳐도 된다
@@ -835,8 +873,15 @@ function keyDown(midi,vel){
   });
 }
 function keyUp(midi){
-  const k="m"+midi,h=held.get(k);held.delete(k);
+  let k="m"+midi;
+  // 누른 채 본체 옥타브를 바꾸면 뗄 때 다른 옥타브 번호가 온다
+  if(!held.has(k))k=[...held.keys()].find(x=>x[0]==="m"&&(x.slice(1)-midi)%12===0);
+  const h=held.get(k);held.delete(k);
   if(h&&pedal)sustained.push(h);else finish(h);
+}
+function releaseKeys(){
+  for(const[k,h]of[...held])if(k[0]==="m"){held.delete(k);finish(h)}
+  setPedal(false);
 }
 function setPedal(on){
   pedal=on;
@@ -845,11 +890,19 @@ function setPedal(on){
 // 번호는 모델과 설정마다 달라서, 직접 맞춘 값(S.cc)을 먼저 쓰고 없으면 흔한 기본 번호를 쓴다
 function defaultParam(n){return n>=21&&n<=28?n-21:n>=41&&n<=48?n-33:n===7?MASTER:-1}
 // 본체 오른쪽 버튼: ◀◀ ▶▶ ■ ▶ ○ ● 순서
-const KEY_BUTTONS={112:"undo",113:"",114:"stop",115:"play",116:"",117:"rec"};
+// 102·103 TRACK ◀ ▶, 104·105 패드 옆 동그란 버튼
+const KEY_BUTTONS={102:"prevSound",103:"sound",104:"roll",105:"metro",112:"undo",113:"tap",114:"stop",115:"play",116:"bars",117:"rec"};
+// 같은 버튼이 두 포트로 한꺼번에 들어와도 한 번만 실행한다
+let lastButton="",lastButtonAt=0;
+function fresh(k){
+  const t=performance.now(),dup=k===lastButton&&t-lastButtonAt<40;
+  if(!dup){lastButton=k;lastButtonAt=t}
+  return !dup;
+}
 let oldLaunchkey=false; // 페이더 번호가 다른 MK3 이후 모델이 아닌지
 let learning=-1,learned={};
 function onControl(ch,n,v){
-  if(n>=120)return; // 채널 모드 메시지
+  if(n>=120)return n===120||n===123?releaseKeys():undefined; // 모든 소리 끄기
   const k=ch+":"+n;
   if(learning>=0){
     if(k in learned)return;
@@ -857,10 +910,11 @@ function onControl(ch,n,v){
   }
   let i=S.cc[k];
   if(i===undefined){
-    if(KEY_BUTTONS[n]!==undefined){if(v&&KEY_BUTTONS[n])act(KEY_BUTTONS[n]);return}
+    if(KEY_BUTTONS[n]!==undefined){if(v&&fresh(n)){if(KEY_BUTTONS[n]==="stop")releaseKeys();act(KEY_BUTTONS[n])}return}
+    if(oldLaunchkey&&n===59){if(v&&fresh(n))act("muteAll");return} // 9번 페이더 아래 버튼
     if(oldLaunchkey&&n>=51&&n<=58)return v?down(n-51,8):up(n-51,8); // 페이더 아래 버튼
     i=defaultParam(n);
-    if(i<0){if(v&&n!==1)say("아직 기능이 없는 버튼이에요 (번호 "+n+")");return} // 1은 모듈레이션 휠
+    if(i<0){if(v)say("아직 기능이 없는 버튼이에요 (번호 "+n+")");return}
     if(Object.values(S.cc).includes(i))return;
   }
   setParam(i,v/127);
@@ -876,13 +930,31 @@ function learnStep(i){
 }
 function onKeyboard(ev){
   const[st,n,v]=ev.data,type=st&0xF0,on=type===0x90&&v>0;
+  if(type===0xE0)return setBend(((v<<7|n)-8192)/8192);
+  if(type===0xB0||on)led(v);
+  if(type===0xB0&&n===1)return setMod(v/127);
   if(type===0xB0)return n===64?setPedal(v>=64):onControl(st&15,n,v);
   if(type!==0x90&&type!==0x80)return;
   if((st&15)===9){
     const d=KEY_DRUMS[n-36];if(d===undefined)return;
     const r=4+(d>>2),c=d%4;
     on?down(r,c,v/127):up(r,c);
-  }else on?keyDown(n,v/127):keyUp(n);
+  }else{
+    if(on)showKey(n);
+    on?keyDown(n,v/127):keyUp(n);
+  }
+}
+// InControl을 켜면 노브·페이더·패드가 이쪽 포트로 온다. 패드는 96~103(윗줄), 112~119(아랫줄)
+function onInControl(ev){
+  const[st,n,v]=ev.data,type=st&0xF0,on=type===0x90&&v>0;
+  if(type===0xB0){led(v);return onControl(st&15,n,v)}
+  if(type!==0x90&&type!==0x80)return;
+  if(on)led(v);
+  if(n===104||n===120){if(on&&fresh("r"+n))act(n===104?"roll":"metro");return}
+  const i=n>=96&&n<=103?n-96:n>=112&&n<=119?n-112:-1;
+  if(i<0)return;
+  const d=KEY_DRUMS[(n<112?4:0)+i%4+(i>3?8:0)],r=4+(d>>2),c=d%4;
+  on?down(r,c,v/127):up(r,c);
 }
 
 /* ---------- 런치패드 ---------- */
@@ -918,7 +990,8 @@ function connect(){
   const keys=[...midi.inputs.values()].filter(p=>p.state==="connected"&&!detect(p.name||"")&&!/DAW|DIN|InControl|Through/i.test(p.name||""));
   for(const i of midi.inputs.values())i.onmidimessage=null;
   keys.forEach(i=>i.onmidimessage=onKeyboard);
-  [...held.keys()].filter(k=>k[0]==="m").forEach(k=>{finish(held.get(k));held.delete(k)});setPedal(false);
+  for(const i of midi.inputs.values())if(i.state==="connected"&&/InControl/i.test(i.name||""))i.onmidimessage=onInControl;
+  releaseKeys();setBend(0);
   oldLaunchkey=keys.some(k=>/Launchkey/i.test(k.name)&&!/MK[34]/i.test(k.name));
   const keyText=keys.length?(keys.some(k=>/Launchkey|LKM/i.test(k.name))?"런치키":"건반")+" 연결됨":"";
   if(!ins.length||!outs.length){
@@ -1039,17 +1112,44 @@ function build(){
   // 런치키 모양 화면: 같은 패드를 실제 런치키의 드럼 패드 순서로 한 번 더 놓는다
   for(let i=0;i<=MASTER;i++)makeControl(i);
   for(const[sym,id,name]of TRANSPORT){
-    const box=document.createElement("div"),el=document.createElement("button");
-    el.textContent=sym;el.tabIndex=-1;el.setAttribute("aria-label",name||"사용 안 함");
-    if(id){el.onpointerdown=e=>{e.preventDefault();act(id)};transport.push({el,id,last:null})}else el.disabled=true;
-    box.append(el,name);$("keyButtons").append(box);
+    const box=document.createElement("div");
+    box.append(makeButton(sym,id,name),name);$("keyButtons").append(box);
   }
+  $("keyLeft").append(makeButton("◀","prevSound","이전 음색"),makeButton("▶","sound","다음 음색"));
+  const oct=document.createElement("span");oct.className="wide";oct.textContent="옥타브";
+  $("keyLeft").append(oct,plainButton("−",()=>shiftKeys(-1),"화면 건반 한 옥타브 아래"),plainButton("＋",()=>shiftKeys(1),"화면 건반 한 옥타브 위"));
+  $("keyTracks").append(makeButton("모두","muteAll","전체 음소거"));$("keyTracks").lastChild.style.cssText="grid-column:10;height:24px;font-size:11px";
+  $("keyRound").append(makeButton("롤","roll","드럼 롤"),makeButton("딱딱","metro","메트로놈"));
+  for(const t of["노브","페이더","패드"])$("keyIn").append(plainButton("›",()=>say("InControl("+t+")은 본체 안에서 모드를 바꾸는 버튼이에요. 이 앱에서는 켜도 꺼도 똑같이 쓸 수 있어요."),"InControl "+t));
+  makeWheel("피치",.5,v=>setBend(v*2-1),true);makeWheel("모듈",0,setMod,false);
   for(const n of[40,41,42,43,48,49,50,51,36,37,38,39,44,45,46,47]){const d=KEY_DRUMS[n-36];makePad(4+(d>>2),d%4,$("keyPads"))}
   for(let r=0;r<8;r++)makePad(r,8,$("keyTracks"));
   buildPiano();
 }
-// 런치키 61 본체와 같은 순서. 안 쓰는 두 버튼은 모양만 둔다
-const TRANSPORT=[["◀◀","undo","되돌리기"],["▶▶","",""],["■","stop","정지"],["▶","play","재생"],["○","",""],["●","rec","녹음"]],transport=[];
+// 런치키 61 본체와 같은 순서
+const TRANSPORT=[["◀◀","undo","되돌리기"],["▶▶","tap","탭 템포"],["■","stop","정지"],["▶","play","재생"],["○","bars","루프 길이"],["●","rec","녹음"]],transport=[];
+function plainButton(sym,fn,name){
+  const el=document.createElement("button");
+  el.className="kb";el.textContent=sym;el.tabIndex=-1;el.title=name;el.setAttribute("aria-label",name);
+  el.onpointerdown=e=>{e.preventDefault();fn()};
+  return el;
+}
+function makeButton(sym,id,name){const el=plainButton(sym,()=>act(id),name);transport.push({el,id,last:null});return el}
+// 휠: 피치는 손을 떼면 가운데로 돌아오고, 모듈레이션은 그 자리에 머문다
+const wheels={};
+function makeWheel(name,start,fn,spring){
+  const box=document.createElement("div"),el=document.createElement("div"),b=document.createElement("b");
+  el.className="wheel";el.append(b);box.append(el,name);$("wheels").append(box);
+  const paint=v=>{b.style.bottom=8+v*134+"px"};
+  let y=0,v0=0,v=start;
+  const set=x=>{v=Math.min(1,Math.max(0,x));fn(v)};
+  el.onpointerdown=e=>{e.preventDefault();el.setPointerCapture(e.pointerId);y=e.clientY;v0=v};
+  el.onpointermove=e=>{if(el.hasPointerCapture(e.pointerId))set(v0+(y-e.clientY)/120)};
+  el.onpointerup=el.onpointercancel=()=>{if(spring)set(start)};
+  wheels[name]=x=>{v=x;paint(x)};paint(start);
+}
+let ledText=null;
+function led(v){if(v!==ledText){ledText=v;$("keyLed").textContent=v}}
 function act(id){
   if(!ctx)return;
   if(demo)return demo.lesson&&id==="rec"?lessonSkip():endDemo();
@@ -1078,19 +1178,30 @@ function makePad(r,c,box,extra=""){
   el.oncontextmenu=e=>e.preventDefault();
   box.append(el);pads.push({r,c,el,last:null});
 }
+let keyShift=0; // 화면 건반이 옮겨진 옥타브 수
 // 런치키 61: C2~C7. 범위 밖의 음은 같은 이름의 가장 가까운 건반에 표시한다
-const LOW=36,HIGH=96,fold=m=>m<LOW?LOW+mod(m-LOW,12):m>HIGH?HIGH-12+mod(m-HIGH,12):m,isBlack=m=>[1,3,6,8,10].includes(m%12),keyEls={};
+const LOW=36,HIGH=96,foldTo=m=>m<LOW?LOW+mod(m-LOW,12):m>HIGH?HIGH-12+mod(m-HIGH,12):m,fold=m=>foldTo(m-12*keyShift),isBlack=m=>[1,3,6,8,10].includes(m%12),keyEls={};
 function buildPiano(){
   let white=0;
   for(let m=LOW;m<=HIGH;m++){
     const el=document.createElement("i");
     if(isBlack(m)){el.className="b";el.style.left=(white/36*100-.85)+"%"}else white++;
-    if(m%12===0)el.textContent="C"+(m/12-1);
-    el.onpointerdown=e=>{e.preventDefault();el.setPointerCapture(e.pointerId);keyDown(m,.75)};
-    el.onpointerup=el.onpointercancel=()=>keyUp(m);
+    el.oncontextmenu=e=>e.preventDefault();
+    el.onpointerdown=e=>{
+      e.preventDefault();if(e.button)return;
+      el.setPointerCapture(e.pointerId);el.midi=m+12*keyShift;keyDown(el.midi,.75)};
+    el.onlostpointercapture=()=>keyUp(el.midi);
     $("piano").append(el);keyEls[m]=el;
   }
+  nameKeys();
 }
+function nameKeys(){for(let m=LOW;m<=HIGH;m+=12)keyEls[m].textContent="C"+(m/12-1+keyShift)}
+function shiftKeys(d){
+  keyShift=Math.min(2,Math.max(-2,keyShift+d));nameKeys();
+  say("화면 건반 범위: C"+(2+keyShift)+"~C"+(7+keyShift));
+}
+// 본체 옥타브 버튼으로 범위를 벗어난 음이 들어오면 화면도 따라간다
+function showKey(m){while(m<LOW+12*keyShift&&keyShift>-2)shiftKeys(-1);while(m>HIGH+12*keyShift&&keyShift<2)shiftKeys(1)}
 // 지금 울리는 음을 건반에 표시한다. 패드와 루프의 음도 함께 보인다.
 let litKeys=new Map();
 function paintKeys(now){
@@ -1100,8 +1211,10 @@ function paintKeys(now){
     for(const m of f.ms||pitches(f.r,f.c)||[])set(m,(f.midi===undefined?zone(f.r,f.c)==="bass":piece()&&f.tr===1)?"left":"right");
   const t=lessonTarget();
   if(t&&now%.5<.25)for(const m of pitches(t[1],t[2])||[])set(m,"next");
-  for(const k of held.keys()){
-    if(k[0]==="m"){set(+k.slice(1),"hit");continue}
+  for(const[k,h]of[...held]){
+    if(k[0]==="m"){
+      if(performance.now()-h.at>30000){held.delete(k);finish(h);continue} // 뗀 신호를 놓친 건반
+      set(+k.slice(1),"hit");continue}
     const[r,c]=k.split(",").map(Number);
     if(inBach(r,c))set(bachMidi(r,c),"hit");
     else if(r>=0&&r<8&&c>=0&&c<8)for(const m of pitches(r,c)||[])set(m,"hit");
@@ -1231,6 +1344,7 @@ onkeyup=e=>{if(KEYS[e.code])up(...KEYS[e.code])};
 onblur=()=>{for(const k in KEYS)up(...KEYS[k])};
 // 닫히는 중에 MIDI 신호를 보내면 맥 크롬이 통째로 꺼질 수 있어 저장만 한다. 불 끄기는 연결 해제 버튼이 맡는다.
 addEventListener("pagehide",save);
+addEventListener("blur",releaseKeys); // 다른 창으로 가면 누르던 건반을 놓는다
 build();demoView();setEasy(S.easy);setInterval(tick,25);frame();
 </script>
 </body>
