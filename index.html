@@ -30,6 +30,9 @@ body.easy .adv,body:not(.easy) .easyonly{display:none}
 body.demo #msg{font-size:18px;font-weight:600}
 header{grid-column:1/-1}
 header #status{margin:0}
+#nowSound{margin:4px 0 0;color:var(--sub)}
+#nowSound b{display:inline-block;margin-left:4px;padding:1px 10px;border:1px solid var(--accent);border-radius:99px;color:var(--accent)}
+#keySound{display:block;font-size:13px;line-height:1.3;color:var(--accent)}
 #keysBox{grid-column:1/-1}
 body:not(.haskeys) #keysBox,body:not(.onlykeys) #keyPanel,body:not(.easy) #keyPanel{display:none}
 body.onlykeys.easy #board{display:none}
@@ -111,6 +114,7 @@ button.sub{font:inherit;color:var(--text);background:var(--panel);border:1px sol
 <header>
   <h1>런치패드 비트 메이커</h1>
   <p id="status" role="status">시작을 누르면 소리가 켜지고 런치패드와 건반을 찾습니다.</p>
+  <p id="nowSound">지금 음색 <b></b></p>
 </header>
 <section id="scoreBox" hidden>
   <div class="row"><span id="scoreTitle"></span><button class="sub" id="scoreClose">악보 닫기</button></div>
@@ -130,7 +134,7 @@ button.sub{font:inherit;color:var(--text);background:var(--panel);border:1px sol
 </section>
 <section id="keysBox">
   <div id="keyPanel">
-    <div id="keyLeft"><div id="keyLed" class="wide">--</div><span class="wide">음색</span></div>
+    <div id="keyLeft"><div id="keyLed" class="wide">--</div><span class="wide">음색<b id="keySound"></b></span></div>
     <div><div id="keyFaders"></div><div id="keyTracks"></div></div>
     <div id="keyIn"></div>
     <div id="keyCenter"><div><div id="keyKnobs"></div><div id="keyPads"></div></div><div id="keyRound"></div></div>
@@ -1588,6 +1592,7 @@ function deviceView(keys,pad){
   labels();
 }
 function labels(){
+  $("keySound").textContent=$("nowSound").querySelector("b").textContent=SOUNDS[S.sound];
   controls.forEach((_,i)=>paintControl(i));
   for(const d of pads)if(d.el.parentElement===$("keyTracks"))d.short=String(d.r+1);
   $("hint").textContent=onlyKeys()?"건반은 피아노, 패드는 드럼이에요. 버튼은 런치키 본체나 화면 어느 쪽을 눌러도 돼요.":"왼쪽 아래 빨간 패드는 드럼, 오른쪽 파란 패드는 멜로디예요.";
