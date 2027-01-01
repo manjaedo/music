@@ -80,13 +80,17 @@ body.onlykeys.easy #piano{height:190px}
 #scoreView{height:200px;overflow:auto;background:#fff;color:#000;border-radius:10px;position:relative}
 .cap{margin:12px 0 6px;color:var(--sub);font-size:13px}
 body.demo .cap{display:none}
-.cap~.row{flex-wrap:nowrap;margin-bottom:8px}
-.cap~.row .act{flex:1 1 0;min-width:0;margin:0}
-body.demo .cap~.row{margin:0}
+.song[hidden],body.demo #songPick{display:none}
+#songPick{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:12px}
+#songPick button{padding:9px 4px;word-break:keep-all}
+@media(max-width:600px){#songPick{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.song .row{flex-wrap:nowrap;margin-bottom:8px}
+.song .row .act{flex:1 1 0;min-width:0;margin:0}
+body.demo .song .row{margin:0}
 #tempoBox{justify-content:flex-start;margin:0 0 8px}
 #tempoBox[hidden],body.demo #hanonPick{display:none}
 #hanonPick button{flex:1;padding:7px 0}
-#hanonPick [aria-pressed=true]{border-color:var(--accent);color:var(--accent);font-weight:600}
+#songPick [aria-pressed=true],#hanonPick [aria-pressed=true]{border-color:var(--accent);color:var(--accent);font-weight:600}
 #scoreView.tall{height:clamp(200px,46vh,440px);cursor:pointer}
 #scoreView svg{display:block;width:100%;min-width:760px;height:auto}
 #scoreView g.now0{fill:#0068d6;color:#0068d6;stroke:#0068d6}
@@ -158,25 +162,32 @@ button.sub{font:inherit;color:var(--text);background:var(--panel);border:1px sol
   <div class="easyonly">
     <button class="act" id="demo" style="margin-top:14px"></button>
     <button class="act" id="lesson" style="margin-top:10px"></button>
-    <div class="row"><span>악보 보고 치기</span></div>
-    <p class="cap">손 풀기: 하농</p>
+    <p class="cap">악보 보고 치기: 곡을 고르세요</p>
+    <div id="songPick"><button class="sub" data-song="han">하농 (손 풀기)</button><button class="sub" data-song="min">미뉴에트</button><button class="sub" data-song="arab">아라베스크</button><button class="sub" data-song="sona">소나티네 1번</button><button class="sub" data-song="wtc">바흐 평균율 1번</button><button class="sub" data-song="inv">바흐 인벤션</button></div>
+    <div class="song" data-song="han">
     <div class="row" id="hanonPick"><button class="sub" data-no="1">1번</button><button class="sub" data-no="2">2번</button><button class="sub" data-no="3">3번</button><button class="sub" data-no="4">4번</button><button class="sub" data-no="5">5번</button></div>
     <div class="row"><button class="act" id="hanlisten"></button><button class="act" id="hanon"></button></div>
     <div class="row"><button class="act" id="hanright"></button><button class="act" id="hanleft"></button></div>
-    <p class="cap">미뉴에트 사장조 (쉬운 곡)</p>
+    </div>
+    <div class="song" data-song="min">
     <div class="row"><button class="act" id="min"></button><button class="act" id="minlearn"></button></div>
     <button class="act" id="minfull"></button>
-    <p class="cap">부르크뮐러 아라베스크</p>
+    </div>
+    <div class="song" data-song="arab">
     <div class="row"><button class="act" id="arab"></button><button class="act" id="arablearn"></button></div>
     <div class="row"><button class="act" id="arabright"></button><button class="act" id="arabfull"></button></div>
-    <p class="cap">클레멘티 소나티네 1번 (1악장)</p>
+    </div>
+    <div class="song" data-song="sona">
     <div class="row"><button class="act" id="sona"></button><button class="act" id="sonalearn"></button></div>
     <div class="row"><button class="act" id="sonaright"></button><button class="act" id="sonafull"></button></div>
-    <p class="cap">바흐 평균율 1번</p>
+    </div>
+    <div class="song" data-song="wtc">
     <div class="row"><button class="act" id="bach3"></button><button class="act" id="bach4"></button></div>
     <div class="row"><button class="act" id="prel"></button><button class="act" id="full"></button></div>
-    <p class="cap">바흐 인벤션</p>
+    </div>
+    <div class="song" data-song="inv">
     <div class="row"><button class="act" id="bach1"></button><button class="act" id="bach2"></button></div>
+    </div>
     <h2>이것만 누르면 돼요</h2>
     <ol id="guide"></ol>
     <p style="color:var(--sub)" id="hint"></p>
@@ -278,7 +289,7 @@ const emptyTrack=()=>({state:"empty",s0:0,len:16,ev:[]}); // empty | rec | play 
 const PARAMS=[["필터",1],["공명",0],["잔향",.3],["딜레이",0],["드럼 음량",.8],["베이스 음량",.8],["코드 음량",.8],["멜로디 음량",.8],
   ...Array.from({length:8},(_,i)=>["트랙 "+(i+1)+" 음량",.8])];
 const MASTER=PARAMS.length;
-const S={mix:PARAMS.map(p=>p[1]),pan:Array(8).fill(0),send:Array(8).fill(.5),sel:0,cc:{},bpm:96,root:9,scale:0,sound:PIANO,v:3,bars:2,quant:1,vol:70,led:1,hanonBpm:60,hanonNo:1,easy:1,oct:0,metro:true,tracks:Array.from({length:8},emptyTrack)};
+const S={mix:PARAMS.map(p=>p[1]),pan:Array(8).fill(0),send:Array(8).fill(.5),sel:0,cc:{},bpm:96,root:9,scale:0,sound:PIANO,v:3,bars:2,quant:1,vol:70,led:1,hanonBpm:60,hanonNo:1,song:"han",easy:1,oct:0,metro:true,tracks:Array.from({length:8},emptyTrack)};
 const KEY="launchpad-beat";
 try{
   const d=JSON.parse(localStorage.getItem(KEY));
@@ -979,6 +990,15 @@ function pickHanon(no){
   for(const b of $("hanonPick").children)b.setAttribute("aria-pressed",+b.dataset.no===no);
 }
 pickHanon(S.hanonNo);
+// 고른 곡의 버튼만 보여 준다
+function pickSong(id){
+  const all=[...document.querySelectorAll(".song")];
+  if(!all.some(el=>el.dataset.song===id))id="han";
+  S.song=id;
+  for(const el of all)el.hidden=el.dataset.song!==id;
+  for(const b of $("songPick").children)b.setAttribute("aria-pressed",b.dataset.song===id);
+}
+pickSong(S.song);
 /* 손 풀기 점검: 맞게 친 음의 시각과 세기를 모아 고른지 알려 준다 */
 const median=a=>{const b=[...a].sort((x,y)=>x-y);return b.length?b[b.length>>1]:0};
 const mean=a=>a.reduce((x,y)=>x+y,0)/a.length;
@@ -1683,6 +1703,7 @@ $("scoreView").onclick=e=>{
   const o=piece().order;
   if(i>=0)followJump(o?o.findIndex(b=>b>=i):i);
 };
+for(const b of $("songPick").children)b.onclick=()=>{b.blur();if(b.dataset.song!==S.song)$("scoreBox").hidden=true;pickSong(b.dataset.song);save()};
 for(const b of $("hanonPick").children)b.onclick=()=>{b.blur();pickHanon(+b.dataset.no);save()};
 $("beat").onclick=()=>{$("beat").blur();beatToggle()};
 $("slower").onclick=()=>{$("slower").blur();beatSpeed(-4)};
