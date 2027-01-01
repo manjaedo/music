@@ -1,0 +1,524 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>런치패드 비트 메이커</title>
+<style>
+:root{--bg:#15171a;--panel:#1e2125;--line:#33383e;--text:#eceef0;--sub:#a3abb3;--accent:#ffb454}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,"Apple SD Gothic Neo","Malgun Gothic",sans-serif}
+main{max-width:1080px;margin:0 auto;padding:20px;display:grid;grid-template-columns:minmax(0,620px) minmax(260px,1fr);gap:28px;align-items:start}
+@media(max-width:820px){main{grid-template-columns:minmax(0,1fr);padding:12px}}
+h1{font-size:20px;margin:0 0 4px}
+h2{font-size:15px;margin:24px 0 6px}
+#status{color:var(--sub);margin:0 0 14px}
+#status.ok{color:#7fdc9a}#status.warn{color:var(--accent)}
+#board{display:grid;grid-template-columns:repeat(9,minmax(0,1fr));gap:6px;background:#0c0d0f;border:1px solid var(--line);border-radius:14px;padding:12px;touch-action:none;user-select:none;-webkit-user-select:none}
+.pad{aspect-ratio:1;border:0;border-radius:6px;padding:0;font:600 11px/1.15 inherit;font-family:inherit;color:#fff;background:#222;text-shadow:0 1px 2px #000,0 0 3px #000;cursor:pointer;overflow:hidden;touch-action:none}
+.pad.round{border-radius:50%}
+button.act{font:600 15px/1 inherit;font-family:inherit;padding:13px 18px;border:0;border-radius:8px;background:var(--accent);color:#201400;cursor:pointer;width:100%}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+label{display:grid;grid-template-columns:88px minmax(0,1fr);align-items:center;gap:10px;margin:8px 0;color:var(--sub)}
+select,input{width:100%;font:inherit;color:var(--text);accent-color:var(--accent)}
+select,input[type=number]{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:7px 8px}
+ol,ul{margin:0;padding-left:20px;color:var(--sub)}li{margin:4px 0}
+b{color:var(--text)}
+</style>
+</head>
+<body>
+<main>
+<section>
+  <h1>런치패드 비트 메이커</h1>
+  <p id="status" role="status">시작을 누르면 소리가 켜지고 런치패드와 건반을 찾습니다.</p>
+  <div id="board"></div>
+</section>
+<aside>
+  <button class="act" id="start">시작하고 기기 연결</button>
+  <h2>설정</h2>
+  <label>템포 <input id="bpm" type="number" min="60" max="180"></label>
+  <label>키 <select id="root"></select></label>
+  <label>스케일 <select id="scale"></select></label>
+  <label>멜로디 음색 <select id="sound"></select></label>
+  <label>루프 길이 <select id="bars"><option value="1">1마디</option><option value="2">2마디</option><option value="4">4마디</option></select></label>
+  <label>박자 보정 <select id="quant"><option value="1">켜기 (16분음표)</option><option value="0">끄기</option></select></label>
+  <label>음량 <input id="vol" type="range" min="0" max="100"></label>
+  <label>모델 <select id="model"><option value="auto">자동 인식</option></select></label>
+  <h2>루프 만들기</h2>
+  <ol>
+    <li>오른쪽 줄의 <b>빈 트랙</b>을 누르면 한 마디를 센 뒤 녹음합니다.</li>
+    <li>패드를 연주하면 루프 길이만큼 녹음되고 바로 반복됩니다.</li>
+    <li>다른 트랙에 계속 쌓으세요. 재생 중인 트랙을 누르면 음소거됩니다.</li>
+    <li><b>지우기</b>를 누르고 트랙을 누르면 지워집니다.</li>
+  </ol>
+  <h2>런치키</h2>
+  <ul><li>건반: 선택한 멜로디 음색으로 연주</li><li>드럼 모드 패드: 드럼 16종</li><li>서스테인 페달 지원, 모두 루프에 녹음됩니다.</li></ul>
+  <h2>컴퓨터 키보드</h2>
+  <ul><li>드럼: 1234 · QWER · ASDF · ZXCV</li><li>멜로디: 7890 · UIOP · JKL; · M,./</li><li>스페이스바: 재생/정지</li></ul>
+</aside>
+</main>
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+const mod=(a,n)=>((a%n)+n)%n;
+
+/* ---------- 상태 ---------- */
+const ROOTS=["C","C#","D","D#","E","F","F#","G","G#","A","A#","B"];
+const MAJ=[0,2,4,5,7,9,11],MIN=[0,2,3,5,7,8,10];
+const SCALES=[
+  {name:"마이너 펜타토닉",n:[0,3,5,7,10],parent:MIN},
+  {name:"메이저 펜타토닉",n:[0,2,4,7,9],parent:MAJ},
+  {name:"마이너",n:MIN,parent:MIN},
+  {name:"메이저",n:MAJ,parent:MAJ},
+  {name:"블루스",n:[0,3,5,6,7,10],parent:MIN}];
+const SOUNDS=["플럭","일렉피아노","리드","벨"];
+// 아래 네 줄의 왼쪽 4칸 (위에서 아래 순서)
+const DRUMS=[
+  ["크래시","카우벨","콩가","잽"],
+  ["로우 탐","미드 탐","하이 탐","셰이커"],
+  ["클랩","림샷","클로즈 햇","오픈 햇"],
+  ["킥","808 킥","스네어","스냅"]];
+const emptyTrack=()=>({state:"empty",s0:0,len:16,ev:[]}); // empty | rec | play | mute
+const S={bpm:96,root:9,scale:0,sound:0,bars:2,quant:1,vol:70,metro:true,tracks:Array.from({length:8},emptyTrack)};
+const KEY="launchpad-beat";
+try{
+  const d=JSON.parse(localStorage.getItem(KEY));
+  if(d&&Array.isArray(d.tracks)&&d.tracks.length===8){
+    d.tracks=d.tracks.map(t=>t.state==="rec"?emptyTrack():t);
+    Object.assign(S,d);
+  }
+}catch(e){}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
+
+/* ---------- 소리 ---------- */
+let ctx,master,wet,noiseBuf;
+function initAudio(){
+  if(ctx)return ctx.resume();
+  ctx=new AudioContext({latencyHint:"interactive"});
+  master=ctx.createGain();
+  const comp=ctx.createDynamicsCompressor();
+  comp.threshold.value=-14;comp.ratio.value=5;
+  master.connect(comp).connect(ctx.destination);
+  noiseBuf=ctx.createBuffer(1,ctx.sampleRate*2,ctx.sampleRate);
+  const d=noiseBuf.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;
+  const ir=ctx.createBuffer(2,ctx.sampleRate*1.8,ctx.sampleRate);
+  for(let ch=0;ch<2;ch++){const x=ir.getChannelData(ch);for(let i=0;i<x.length;i++)x[i]=(Math.random()*2-1)*Math.pow(1-i/x.length,3)}
+  wet=ctx.createConvolver();wet.buffer=ir;
+  const wg=ctx.createGain();wg.gain.value=.3;wet.connect(wg).connect(master);
+  applyVol();
+  return ctx.resume();
+}
+function applyVol(){if(master)master.gain.value=Math.pow(S.vol/100,2)}
+function env(t,peak,decay,send){
+  const g=ctx.createGain();
+  g.gain.setValueAtTime(peak,t);g.gain.exponentialRampToValueAtTime(.0001,t+decay);
+  g.connect(master);if(send)g.connect(wet);return g;
+}
+function tone(t,type,f0,f1,sweep,peak,decay,send){
+  const o=ctx.createOscillator();o.type=type;
+  o.frequency.setValueAtTime(f0,t);if(f1!==f0)o.frequency.exponentialRampToValueAtTime(f1,t+sweep);
+  o.connect(env(t,peak,decay,send));o.start(t);o.stop(t+decay+.02);
+}
+function noise(t,ftype,freq,q,peak,decay,send){
+  const s=ctx.createBufferSource();s.buffer=noiseBuf;s.loop=true;
+  const f=ctx.createBiquadFilter();f.type=ftype;f.frequency.value=freq;f.Q.value=q;
+  s.connect(f).connect(env(t,peak,decay,send));s.start(t,Math.random());s.stop(t+decay+.02);
+}
+const DRUM_FN=[
+  (t,v)=>{noise(t,"highpass",5000,.5,.45*v,1.4,1)},
+  (t,v)=>{tone(t,"square",562,562,0,.16*v,.3);tone(t,"square",845,845,0,.13*v,.25)},
+  (t,v)=>{tone(t,"sine",330,210,.07,.7*v,.25,1)},
+  (t,v)=>{tone(t,"sawtooth",1800,70,.18,.3*v,.25,1)},
+  (t,v)=>{tone(t,"sine",130,75,.18,.9*v,.45)},
+  (t,v)=>{tone(t,"sine",190,110,.16,.8*v,.38)},
+  (t,v)=>{tone(t,"sine",270,160,.14,.7*v,.32)},
+  (t,v)=>{noise(t,"bandpass",7000,1.5,.4*v,.09)},
+  (t,v)=>{for(const d of[0,.012,.025])noise(t+d,"bandpass",1400,1.2,.7*v,d===.025?.2:.02,1)},
+  (t,v)=>{tone(t,"triangle",1700,1600,.02,.5*v,.05);noise(t,"bandpass",2500,3,.4*v,.03)},
+  (t,v)=>{noise(t,"highpass",8000,.7,.4*v,.055)},
+  (t,v)=>{noise(t,"highpass",7500,.7,.38*v,.35)},
+  (t,v)=>{tone(t,"sine",160,46,.08,1.1*v,.34);noise(t,"lowpass",3000,.5,.2*v,.012)},
+  (t,v)=>{tone(t,"sine",110,42,.1,1.1*v,1.1)},
+  (t,v)=>{tone(t,"triangle",230,160,.06,.6*v,.14);noise(t,"highpass",1500,.5,.55*v,.2,1)},
+  (t,v)=>{noise(t,"bandpass",2200,4,1*v,.07,1)}];
+const PRESET={
+  pluck:{w:["sawtooth","square"],det:6,a:.003,d:.35,s:.12,r:.15,cut:3200,end:700,g:.2},
+  epiano:{w:["sine","triangle"],det:3,a:.004,d:.9,s:.25,r:.3,cut:2600,end:1400,g:.3},
+  lead:{w:["sawtooth","sawtooth"],det:12,a:.01,d:.3,s:.7,r:.15,cut:3800,end:2400,g:.15},
+  bell:{w:["sine","sine"],mult:3.01,det:0,a:.002,d:1.4,s:.02,r:.8,cut:9000,end:5000,g:.22},
+  chord:{w:["sawtooth","triangle"],det:9,a:.03,d:.6,s:.6,r:.4,cut:1500,end:900,g:.1},
+  bass:{w:["sawtooth","sine"],det:0,a:.004,d:.3,s:.6,r:.08,cut:900,end:280,g:.38}};
+const SOUND_KEYS=["pluck","epiano","lead","bell"];
+// 음 하나를 시작하고 정지 함수를 돌려준다
+function voice(p,midi,t,vel){
+  const f=440*Math.pow(2,(midi-69)/12),g=ctx.createGain(),lp=ctx.createBiquadFilter(),peak=p.g*vel;
+  lp.type="lowpass";lp.frequency.setValueAtTime(p.cut,t);lp.frequency.exponentialRampToValueAtTime(p.end,t+p.d);
+  g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(peak,t+p.a);
+  g.gain.setTargetAtTime(peak*p.s,t+p.a,p.d/3);
+  lp.connect(g);g.connect(master);if(p!==PRESET.bass)g.connect(wet);
+  const os=p.w.map((w,i)=>{
+    const o=ctx.createOscillator();o.type=w;o.frequency.value=f*(i&&p.mult||1);o.detune.value=i?p.det:-p.det;
+    o.connect(lp);o.start(t);return o;
+  });
+  let done=false;
+  return at=>{
+    if(done)return;done=true;
+    at=Math.max(at,t+p.a+.02);
+    // 감쇠 중인 값에서 자연스럽게 이어지도록 setTargetAtTime만 사용
+    g.gain.setTargetAtTime(0,at,p.r/4);
+    os.forEach(o=>o.stop(at+p.r*2));
+  };
+}
+
+/* ---------- 패드 배치 ---------- */
+const zone=(r,c)=>c>3?"melody":r>3?"drum":r<2?"chord":"bass";
+// 키를 바꿔도 음역이 크게 뛰지 않도록 G# 이상은 한 옥타브 내린다
+const rootOffset=()=>S.root>7?S.root-12:S.root;
+function pitches(r,c){
+  const sc=SCALES[S.scale],deg=(arr,d)=>arr[mod(d,arr.length)]+12*Math.floor(d/arr.length);
+  const root=rootOffset();
+  switch(zone(r,c)){
+    case"melody":return[60+root+deg(sc.n,(7-r)*(sc.n.length>6?3:2)+c-4)];
+    case"bass":return[36+root+deg(sc.n,(3-r)*4+c)];
+    case"chord":{const d=(1-r)*4+c;return[0,2,4].map(k=>48+root+deg(sc.parent,d+k))}
+  }
+}
+function soundPad(r,c,t,vel,snd){
+  const z=zone(r,c);
+  if(z==="drum"){DRUM_FN[(r-4)*4+c](t,vel);return null}
+  const p=z==="melody"?PRESET[SOUND_KEYS[snd]]:PRESET[z];
+  const stops=pitches(r,c).map(m=>voice(p,m,t,vel));
+  return at=>stops.forEach(f=>f(at));
+}
+
+/* ---------- 박자와 루프 ---------- */
+// 시간 단위는 16분음표 스텝. 음수 스텝은 녹음 전 예비박이다.
+let running=false,nextStep=0,nextTime=0,flashes=[],clearing=false;
+const stepDur=()=>15/S.bpm;
+const heardNow=()=>ctx.currentTime-(ctx.outputLatency||0);
+const posAt=t=>nextStep+(t-nextTime)/stepDur();
+function startTransport(from){
+  const used=S.tracks.filter(t=>t.ev.length),base=used.length?Math.min(...used.map(t=>t.s0)):0;
+  used.forEach(t=>{t.s0-=base;t.ev.forEach(e=>e.from=0)});
+  nextStep=from;nextTime=ctx.currentTime+.08;running=true;
+}
+function stopTransport(){
+  running=false;flashes=[];
+  S.tracks.forEach((t,i)=>{if(t.state==="rec")S.tracks[i]=emptyTrack()});
+}
+function tick(){
+  if(!running)return;
+  const now=ctx.currentTime;
+  while(nextTime<now+.1){
+    if(nextTime>now-.05)scheduleStep(nextStep,nextTime);
+    nextStep++;nextTime+=stepDur();
+  }
+  const p=posAt(heardNow());
+  S.tracks.forEach((t,i)=>{
+    if(t.state==="rec"&&p>=t.s0+t.len){
+      if(t.ev.length)t.state="play";else S.tracks[i]=emptyTrack();
+      save();
+    }
+  });
+}
+function scheduleStep(n,t){
+  if(n%4===0&&(n<0||S.metro))tone(t,"square",n%16===0?1600:1000,n%16===0?1600:1000,0,.12,.04);
+  if(n<0)return;
+  for(const tr of S.tracks){
+    if(tr.state!=="play"&&tr.state!=="rec")continue;
+    const k=mod(n-tr.s0,tr.len);
+    for(const e of tr.ev){
+      if(Math.floor(e.pos)!==k||n<e.from)continue;
+      const at=t+(e.pos-k)*stepDur(),len=e.dur*stepDur();
+      // 건반 음도 패드처럼 키를 바꾸면 함께 조옮김된다
+      const midi=e.midi===undefined?undefined:e.midi+rootOffset()-e.root;
+      const stop=midi===undefined?soundPad(e.r,e.c,at,e.vel,e.snd):voice(PRESET[SOUND_KEYS[e.snd]],midi,at,e.vel);
+      if(stop)stop(at+len);
+      flashes.push({r:e.r,c:e.c,midi,on:at,off:at+Math.max(.09,stop?len:0)});
+    }
+  }
+}
+function recordHit(what,vel){
+  if(!running)return null;
+  const raw=posAt(heardNow()),q=S.quant?Math.round(raw):raw;
+  // 시작 직전에 살짝 빨리 친 음은 첫 박으로 받아 준다
+  const tr=S.tracks.find(t=>t.state==="rec"&&Math.max(q,raw>t.s0-.5?t.s0:q)>=t.s0&&q<t.s0+t.len);
+  if(!tr)return null;
+  const at=Math.max(q,tr.s0),e={...what,vel,snd:S.sound,pos:at-tr.s0,dur:1,from:Math.floor(at)+1};
+  tr.ev.push(e);
+  return{e,raw,max:tr.len};
+}
+function pressTrack(i){
+  const t=S.tracks[i];
+  if(clearing){S.tracks[i]=emptyTrack();clearing=false;save();return}
+  if(t.state==="play")t.state="mute";
+  else if(t.state==="mute")t.state="play";
+  else if(t.state==="rec"){
+    // 녹음 전이면 취소, 녹음 중이면 이번 마디에서 마무리
+    const p=posAt(heardNow())-t.s0;
+    if(p<0)S.tracks[i]=emptyTrack();
+    else t.len=Math.min(t.len,Math.max(16,Math.ceil(p/16)*16));
+  }else{
+    if(!running)startTransport(-16);
+    let s0=Math.max(0,Math.ceil((posAt(heardNow())+1)/16)*16);
+    for(const o of S.tracks)if(o.state==="rec")s0=Math.max(s0,o.s0+o.len);
+    S.tracks[i]={state:"rec",s0,len:S.bars*16,ev:[]};
+  }
+  save();
+}
+
+/* ---------- 입력 (런치패드, 마우스, 키보드 공통) ---------- */
+// r=-1은 윗줄 버튼, c=8은 오른쪽 트랙 버튼
+const held=new Map();
+const TOP=["재생","메트로놈","템포 −","템포 ＋","음색","스케일","키","지우기"];
+function pressTop(c){
+  if(c===0)running?stopTransport():startTransport(0);
+  if(c===1)S.metro=!S.metro;
+  if(c===2)setBpm(S.bpm-2);
+  if(c===3)setBpm(S.bpm+2);
+  if(c===4)S.sound=(S.sound+1)%SOUNDS.length;
+  if(c===5)S.scale=(S.scale+1)%SCALES.length;
+  if(c===6)S.root=(S.root+1)%12;
+  if(c===7)clearing=!clearing;
+  syncUI();save();
+}
+function setBpm(v){
+  v=Math.min(180,Math.max(60,Math.round(v)||S.bpm));
+  S.bpm=v;
+}
+function down(r,c,vel=.85){
+  const k=r+","+c;
+  if(!ctx||held.has(k))return;
+  held.set(k,null);
+  if(r<0)return pressTop(c);
+  if(c===8)return pressTrack(r);
+  const v=.3+.7*vel;
+  const stop=soundPad(r,c,ctx.currentTime,v,S.sound);
+  held.set(k,{stop,rec:recordHit({r,c},v)});
+}
+function up(r,c){
+  const k=r+","+c,h=held.get(k);held.delete(k);
+  finish(h);
+}
+function finish(h){
+  if(!h)return;
+  if(h.stop)h.stop(ctx.currentTime);
+  if(h.rec&&running)h.rec.e.dur=Math.min(h.rec.max,Math.max(.5,posAt(heardNow())-h.rec.raw));
+  if(h.rec)save();
+}
+
+/* ---------- 건반 (런치키 등) ---------- */
+let pedal=false,sustained=[];
+// 10번 채널 드럼 패드 36~51번 음을 DRUMS 순번으로 바꾼다
+const KEY_DRUMS=[12,9,14,8,15,4,10,5,7,6,11,13,2,0,3,1];
+function keyDown(midi,vel){
+  const k="m"+midi;
+  if(!ctx||held.has(k))return;
+  const v=.3+.7*vel;
+  held.set(k,{stop:voice(PRESET[SOUND_KEYS[S.sound]],midi,ctx.currentTime,v),rec:recordHit({midi,root:rootOffset()},v)});
+}
+function keyUp(midi){
+  const k="m"+midi,h=held.get(k);held.delete(k);
+  if(h&&pedal)sustained.push(h);else finish(h);
+}
+function setPedal(on){
+  pedal=on;
+  if(!on){sustained.forEach(finish);sustained=[]}
+}
+function onKeyboard(ev){
+  const[st,n,v]=ev.data,type=st&0xF0,on=type===0x90&&v>0;
+  if(type===0xB0&&n===64)return setPedal(v>=64);
+  if(type!==0x90&&type!==0x80)return;
+  if((st&15)===9){
+    const d=KEY_DRUMS[n-36];if(d===undefined)return;
+    const r=4+(d>>2),c=d%4;
+    on?down(r,c,v/127):up(r,c);
+  }else on?keyDown(n,v/127):keyUp(n);
+}
+
+/* ---------- 런치패드 ---------- */
+// legacy는 빨강·초록 LED만 있는 모델, 나머지는 RGB를 SysEx로 보낸다
+const MODELS={
+  mini3:{name:"Launchpad Mini MK3",re:/LPMiniMK3|Launchpad Mini MK3/i,id:0x0D,v3:true},
+  pro3:{name:"Launchpad Pro MK3",re:/LPProMK3|Launchpad Pro MK3/i,id:0x0E,v3:true},
+  x:{name:"Launchpad X",re:/LPX|Launchpad X/i,id:0x0C,v3:true},
+  mk2:{name:"Launchpad MK2",re:/Launchpad MK2/i,id:0x18,init:[[0x22,0]]},
+  pro:{name:"Launchpad Pro",re:/Launchpad Pro/i,id:0x10,init:[[0x21,1],[0x2C,3]]},
+  legacy:{name:"Launchpad Mini / S (구형)",re:/Launchpad/i,legacy:true}};
+let midi,dev=null,model=null,sent={};
+const sx=(...b)=>[0xF0,0,0x20,0x29,2,model.id,...b,0xF7];
+function send(msg){if(dev)for(const o of dev.outs)try{o.send(msg)}catch(e){console.warn("MIDI 전송 실패",o.name,e)}}
+function detect(name){return Object.keys(MODELS).find(k=>MODELS[k].re.test(name))}
+function setStatus(txt,cls=""){$("status").textContent=txt;$("status").className=cls}
+function release(){
+  if(!dev)return;
+  if(model.legacy)send([0xB0,0,0]);
+  else if(midi.sysexEnabled){
+    const all=[];for(let r=-1;r<8;r++)for(let c=0;c<9;c++)if(r>=0||c<8)all.push([ledId(r,c),[0,0,0]]);
+    sendRGB(all);
+    if(model.v3)send(sx(0x0E,0));
+  }
+}
+function connect(){
+  // 일부 모델은 포트가 여러 개다. DAW 전용과 외부 MIDI 단자만 빼고 모두 사용하고 중복 입력은 held가 거른다.
+  const mine=p=>p.state==="connected"&&detect(p.name||"")&&!/DAW|DIN/i.test(p.name);
+  const ins=[...midi.inputs.values()].filter(mine),outs=[...midi.outputs.values()].filter(mine);
+  // 런치패드가 아닌 입력은 모두 건반으로 쓴다
+  const keys=[...midi.inputs.values()].filter(p=>p.state==="connected"&&!detect(p.name||"")&&!/DAW|DIN|InControl|Through/i.test(p.name||""));
+  for(const i of midi.inputs.values())i.onmidimessage=null;
+  keys.forEach(i=>i.onmidimessage=onKeyboard);
+  [...held.keys()].filter(k=>k[0]==="m").forEach(k=>{finish(held.get(k));held.delete(k)});setPedal(false);
+  const keyText=keys.length?(keys.some(k=>/Launchkey|LKM/i.test(k.name))?"런치키":"건반")+" 연결됨":"";
+  if(!ins.length||!outs.length){
+    dev=null;setStatus((keyText&&keyText+". ")+"런치패드를 찾지 못했어요. USB를 꽂으면 자동으로 연결됩니다. 화면과 키보드로도 연주할 수 있어요.","warn");return;
+  }
+  const kind=$("model").value==="auto"?detect(ins[0].name):$("model").value;
+  model=MODELS[kind];dev={ins,outs};sent={};
+  ins.forEach(i=>i.onmidimessage=onMidi);
+  if(model.legacy){send([0xB0,0,0]);send([0xB0,0,1])}
+  else if(!midi.sysexEnabled){setStatus(model.name+": 브라우저에서 MIDI 기기 제어(SysEx) 권한을 허용하고 새로고침해 주세요.","warn");return}
+  else if(model.v3)send(sx(0x0E,1));
+  else model.init.forEach(m=>send(sx(...m)));
+  setStatus(model.name+" 연결됨"+(keyText&&" · "+keyText),"ok");
+}
+function onMidi(ev){
+  const[st,n,v]=ev.data,type=st&0xF0;
+  if(type!==0x90&&type!==0x80&&type!==0xB0)return;
+  let r,c;
+  if(type===0xB0&&n>=104&&n<=111&&(model.legacy||model.id===0x18)){r=-1;c=n-104}
+  else if(model.legacy){if(type===0xB0)return;r=n>>4;c=n&15}
+  else{r=8-Math.floor(n/10);c=n%10-1}
+  if(r<-1||r>7||c<0||c>8||(r===-1&&c===8))return;
+  type!==0x80&&v>0?down(r,c,v/127):up(r,c);
+}
+function ledId(r,c){return r<0&&model.id===0x18?104+c:(8-r)*10+c+1}
+function sendRGB(list){
+  if(model.v3)send(sx(3,...list.flatMap(([id,rgb])=>[3,id,...rgb])));
+  else send(sx(0x0B,...list.flatMap(([id,rgb])=>[id,...rgb.map(x=>x>>1)])));
+}
+async function initMidi(){
+  if(!navigator.requestMIDIAccess){setStatus("이 브라우저는 런치패드 연결을 지원하지 않아요. 데스크톱 크롬이나 엣지로 열어 주세요.","warn");return}
+  if(midi)return connect();
+  try{midi=await navigator.requestMIDIAccess({sysex:true})}
+  catch(e){
+    try{midi=await navigator.requestMIDIAccess()}
+    catch(e2){setStatus("MIDI 권한이 거부됐어요. 주소창 왼쪽의 사이트 설정에서 MIDI를 허용한 뒤 새로고침해 주세요.","warn");return}
+  }
+  // 포트 열림 알림은 무시하고, 연결된 기기 구성이 바뀔 때만 다시 연결한다
+  const ports=()=>[...midi.inputs.values(),...midi.outputs.values()].filter(p=>p.state==="connected").map(p=>p.id).sort().join();
+  let timer,last=ports();
+  midi.onstatechange=()=>{
+    if(ports()===last)return;
+    last=ports();clearTimeout(timer);timer=setTimeout(connect,300);
+  };
+  connect();
+}
+
+/* ---------- LED와 화면 ---------- */
+// [R,G,B 0~127], 구형 모델용 값 (16*초록+빨강+12)
+const C={
+  off:[[0,0,0],12],hit:[[127,127,127],63],
+  drum:[[34,5,3],13],bass:[[32,15,0],29],chord:[[22,5,34],28],melody:[[0,14,32],28],tonic:[[0,40,62],60],
+  dim:[[10,10,12],28],green:[[0,110,25],60],red:[[127,0,0],15],amber:[[127,60,0],63],muted:[[30,18,0],29]};
+function colorOf(r,c,now,p){
+  const blink=running?mod(p,4)<2:now%.5<.25;
+  if(r<0){
+    if(held.has("-1,"+c))return C.hit;
+    if(c===0)return running?(mod(p,4)<1?C.hit:C.green):C.dim;
+    if(c===1)return S.metro?C.amber:C.dim;
+    if(c===7)return clearing?(blink?C.red:C.off):C.dim;
+    return C.dim;
+  }
+  if(c===8){
+    const t=S.tracks[r];
+    if(t.state==="rec")return p>=t.s0||blink?C.red:C.off;
+    return t.state==="play"?C.green:t.state==="mute"?C.muted:C.off;
+  }
+  if(held.has(r+","+c)||flashes.some(f=>f.r===r&&f.c===c&&f.on<=now&&f.off>now))return C.hit;
+  const z=zone(r,c);
+  if(z!=="melody")return C[z];
+  const m=pitches(r,c)[0];
+  if(held.has("m"+m)||flashes.some(f=>f.midi===m&&f.on<=now&&f.off>now))return C.hit;
+  return mod(m-S.root,12)===0?C.tonic:C.melody;
+}
+const pads=[];
+function build(){
+  for(let r=-1;r<8;r++)for(let c=0;c<9;c++){
+    if(r<0&&c===8){$("board").append(document.createElement("span"));continue}
+    const el=document.createElement("button");
+    el.className="pad"+(r<0||c===8?" round":"");el.tabIndex=-1;
+    el.onpointerdown=e=>{e.preventDefault();el.setPointerCapture(e.pointerId);down(r,c)};
+    el.onpointerup=el.onpointercancel=()=>up(r,c);
+    el.oncontextmenu=e=>e.preventDefault();
+    $("board").append(el);pads.push({r,c,el,last:null});
+  }
+}
+function labels(){
+  for(const{r,c,el}of pads){
+    let s;
+    if(r<0)s=TOP[c];
+    else if(c===8)s="트랙 "+(r+1);
+    else if(zone(r,c)==="drum")s=DRUMS[r-4][c];
+    else{
+      const m=pitches(r,c),n=ROOTS[mod(m[0],12)];
+      if(zone(r,c)==="chord"){const t=m[1]-m[0],f=m[2]-m[0];s=n+(f===6?"dim":t===3?"m":"")}
+      else s=n+(Math.floor(m[0]/12)-1);
+    }
+    el.textContent=s;
+  }
+}
+function frame(){
+  const now=ctx?heardNow():performance.now()/1000,p=running?posAt(now):0,diff=[];
+  flashes=flashes.filter(f=>f.off>now);
+  for(const d of pads){
+    const col=colorOf(d.r,d.c,now,p),k=d.r+","+d.c;
+    if(col!==d.last){
+      d.last=col;
+      d.el.style.background=`rgb(${col[0].map(x=>Math.round(30+225*Math.pow(x/127,.6))).join()})`;
+    }
+    if(dev&&sent[k]!==col){sent[k]=col;diff.push([d.r,d.c,col])}
+  }
+  if(diff.length){
+    if(model.legacy)for(const[r,c,col]of diff)send(r<0?[0xB0,104+c,col[1]]:[0x90,r*16+c,col[1]]);
+    else if(midi.sysexEnabled)sendRGB(diff.map(([r,c,col])=>[ledId(r,c),col[0]]));
+  }
+  requestAnimationFrame(frame);
+}
+
+/* ---------- 설정 UI ---------- */
+function fill(id,names){names.forEach((n,i)=>$(id).add(new Option(n,i)))}
+fill("root",ROOTS);fill("scale",SCALES.map(s=>s.name));fill("sound",SOUNDS);
+for(const k in MODELS)$("model").add(new Option(MODELS[k].name,k));
+function syncUI(){for(const k of["bpm","root","scale","sound","bars","quant","vol"])$(k).value=S[k];labels()}
+for(const k of["bpm","root","scale","sound","bars","quant","vol"])$(k).onchange=e=>{
+  k==="bpm"?setBpm(+e.target.value):S[k]=+e.target.value;
+  if(k==="vol")applyVol();
+  syncUI();save();
+  if(e.target.tagName==="SELECT")e.target.blur(); // 바로 키보드 연주로 돌아가도록
+};
+$("vol").oninput=e=>{S.vol=+e.target.value;applyVol()};
+$("model").onchange=()=>{if(midi){release();connect()}$("model").blur()};
+$("start").onclick=async()=>{
+  $("start").blur();
+  await initAudio();
+  $("start").textContent="기기 다시 찾기";
+  await initMidi();
+};
+const KEYS={};
+["Digit1 Digit2 Digit3 Digit4 KeyQ KeyW KeyE KeyR KeyA KeyS KeyD KeyF KeyZ KeyX KeyC KeyV",
+ "Digit7 Digit8 Digit9 Digit0 KeyU KeyI KeyO KeyP KeyJ KeyK KeyL Semicolon KeyM Comma Period Slash"]
+  .forEach((s,z)=>s.split(" ").forEach((k,i)=>KEYS[k]=[4+(i>>2),z*4+i%4]));
+KEYS.Space=[-1,0];
+onkeydown=e=>{
+  if(e.repeat&&KEYS[e.code]&&held.size)return e.preventDefault();
+  if(e.ctrlKey||e.metaKey||e.altKey||/INPUT|SELECT/.test(e.target.tagName)||!KEYS[e.code]||!ctx)return;
+  if(e.code==="Space"&&e.target.tagName==="BUTTON")return;
+  e.preventDefault();down(...KEYS[e.code]);
+};
+onkeyup=e=>{if(KEYS[e.code])up(...KEYS[e.code])};
+onblur=()=>{for(const k in KEYS)up(...KEYS[k])};
+addEventListener("pagehide",()=>{save();release()});
+build();syncUI();setInterval(tick,25);frame();
+</script>
+</body>
+</html>
