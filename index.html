@@ -68,6 +68,7 @@ body.onlykeys.easy #piano{height:190px}
 #scoreBox{grid-column:1/-1;position:relative}
 #scoreBox[hidden]{display:none}
 #scoreView{height:200px;overflow:auto;background:#fff;color:#000;border-radius:10px;position:relative}
+#scoreView.tall{height:clamp(200px,46vh,440px);cursor:pointer}
 #scoreView svg{display:block;width:100%;min-width:760px;height:auto}
 #scoreView g.now0{fill:#0068d6;color:#0068d6;stroke:#0068d6}
 #scoreView g.now1{fill:#d65a00;color:#d65a00;stroke:#d65a00}
@@ -131,6 +132,7 @@ button.sub{font:inherit;color:var(--text);background:var(--panel);border:1px sol
     <div class="row"><button class="act" id="bach1"></button><button class="act" id="bach2"></button></div>
     <button class="act" id="bach3"></button>
     <button class="act" id="prel" style="margin-top:10px"></button>
+    <button class="act" id="full" style="margin-top:10px"></button>
     <h2>이것만 누르면 돼요</h2>
     <ol id="guide"></ol>
     <p style="color:var(--sub)" id="hint"></p>
@@ -769,7 +771,7 @@ function endDemo(finished,text){
 function demoView(){
   document.body.classList.toggle("demo",!!demo);
   const k=demo&&demo.kind;
-  for(const[id,text]of[["demo","연주 시범 보기 (1분)"],["lesson","따라 하기"],["bach1","인벤션 1번"],["bach2","인벤션 2번"],["bach3","평균율 1번 프렐류드"],["prel","프렐류드 첫 네 마디 따라 하기"]]){
+  for(const[id,text]of[["demo","연주 시범 보기 (1분)"],["lesson","따라 하기"],["bach1","인벤션 1번"],["bach2","인벤션 2번"],["bach3","평균율 1번 프렐류드"],["prel","프렐류드 첫 네 마디 따라 하기"],["full","프렐류드 전체 쳐 보기 (악보 자동 넘김)"]]){
     $(id).hidden=!!k&&k!==id;$(id).textContent=k===id?"그만하기":text;
   }
   sliders.forEach((el,i)=>el.value=S.mix[i]);applyMix();syncUI();
@@ -840,6 +842,7 @@ const PIECES={
     intro:"화음 하나를 한 음씩 펼쳐서 쳐요. 마디마다 화음이 조금씩 바뀌는 걸 들어 보세요.",
     outro:"끝! 한 마디에 화음 하나, 같은 손 모양을 두 번씩 치는 곡이에요. 악보는 위에서 천천히 넘겨 볼 수 있어요."}};
 PIECES.prel={...PIECES.bach3,title:PIECES.bach3.title+" (첫 네 마디 따라 하기)",bpm:50,follow:true};
+PIECES.full={...PIECES.bach3,title:"평균율 프렐류드 1번",follow:true,full:true};
 const piece=()=>demo?PIECES[demo.kind]:undefined;
 const bachMidi=(r,c)=>36+(7-r)*8+c; // 연주하는 동안 패드는 왼쪽 아래 C2부터 반음씩 올라가는 건반이 된다
 const inBach=(r,c)=>!!piece()&&!onlyKeys()&&r>=0&&r<8&&c>=0&&c<8;
@@ -874,13 +877,18 @@ function playBach(){
   for(const k in PIECES)$(PIECES[k].view).hidden=PIECES[k].view!==pc.view;
   $("scoreBox").hidden=false;$("scoreView").scrollTop=0;$("scoreBox").scrollIntoView({block:"start"});
   labels();
+  $("scoreView").classList.toggle("tall",!!pc.full);
+  if(pc.full){
+    demo.follow={stage:FOLLOW_BARS,i:0,phase:"wait",at:0,miss:0,notes:pc.notes.filter(n=>!n[6])};
+    return followSay("첫 음을 누르면 시작해요. 악보는 저절로 넘어가요. ");
+  }
   if(pc.follow){demo.follow={stage:0,i:0,phase:"listen",at:0};return followListen()}
   say(pc.intro);
 }
 /* 악보 따라 하기: 한 마디를 들려주고, 그 마디의 여덟 음을 맞게 누를 때까지 기다린다. 마지막은 네 마디 이어 치기 */
 const FOLLOW_BARS=4,FOLLOW=BACH3.filter(n=>n[0]<16*FOLLOW_BARS&&!n[6]); // 한 마디에 16음, 같은 여덟 음이 두 번
 const SOLFA=["도","도#","레","레#","미","파","파#","솔","솔#","라","라#","시"];
-const followNotes=f=>f.stage<FOLLOW_BARS?FOLLOW.slice(f.stage*16,f.stage*16+8):FOLLOW;
+const followNotes=f=>f.notes||(f.stage<FOLLOW_BARS?FOLLOW.slice(f.stage*16,f.stage*16+8):FOLLOW);
 const followTarget=()=>{const f=demo&&demo.follow;return f&&f.phase==="wait"?followNotes(f)[f.i]:null};
 const followBlink=()=>mod(performance.now()-demo.follow.at,600)<420; // 새 음은 늘 켜진 채로 시작한다
 function followListen(){
@@ -900,28 +908,48 @@ function followWait(){
 function followSay(pre=""){
   const f=demo.follow,t=followTarget(),all=f.stage===FOLLOW_BARS;
   f.at=performance.now();markNotes([t],Math.floor(t[0]/48));
-  say(pre+(all?"이어서 치기, ":"")+(Math.floor(t[0]/16)+1)+"마디 "+(all?f.i%16+1+"/16":f.i+1+"/8")+": "+(t[3]?"왼손":"오른손")+" "+SOLFA[t[2]%12]+" ("+noteName(t[2])+")");
+  const bar=Math.floor(t[0]/16)+1;
+  if(f.notes)$("scoreTitle").textContent=piece().title+", "+bar+"/35마디 (악보의 마디를 클릭하면 거기부터)";
+  say(pre+(f.notes?bar+"마디: ":"")+(f.notes?"":(all?"이어서 치기, ":"")+(Math.floor(t[0]/16)+1)+"마디 "+(all?f.i%16+1+"/16":f.i+1+"/8")+": ")+(t[3]?"왼손":"오른손")+" "+SOLFA[t[2]%12]+" ("+noteName(t[2])+")");
 }
 function followHit(midi,h){
   const t=followTarget(),f=demo&&demo.follow;
   if(!t)return;
-  if(midi!==t[2])return followSay(midi%12===t[2]%12?"이름은 맞아요! 한 옥타브 "+(midi<t[2]?"위":"아래")+"예요. ":"괜찮아요, 다시! ");
-  if(f.i%8===0)freeNotes();
-  h.ring=true; // 맞게 친 음은 손을 떼도 다음 화음까지 울린다
+  if(f.notes)followAlign(f,midi);
+  if(midi!==f.notes?.[f.i][2]&&midi!==t[2])return followSay(midi%12===t[2]%12?"이름은 맞아요! 한 옥타브 "+(midi<t[2]?"위":"아래")+"예요. ":"괜찮아요, 다시! ");
+  const now=followTarget();
+  if(f.notes?now[0]%8===0&&(now[0]<piece().ring||now[0]%16===0)&&followNotes(f)[f.i-1]?.[0]!==now[0]:f.i%8===0)freeNotes();
+  h.ring=now[0]<piece().ring||now[3]===1||now[0]>=piece().end-16; // 맞게 친 음은 손을 떼도 다음 화음까지 울린다
   if(++f.i<followNotes(f).length)return followSay();
   f.phase="pause";markScore(-1);
   const d=demo,end=f.stage===FOLLOW_BARS;
   say(end?"끝까지 쳤어요!":"잘했어요! "+(f.stage===FOLLOW_BARS-1?"이제 네 마디를 이어서 쳐 봐요.":"다음 마디예요."));
   setTimeout(()=>{if(demo===d&&f.phase==="pause")followNext()},end?2500:1400);
 }
+// 전체 쳐 보기: 화음은 어느 음부터 눌러도 되고, 한두 음을 빠뜨려도 멈추지 않고 따라간다
+function followAlign(f,midi){
+  const ns=f.notes,t=ns[f.i];
+  const same=ns.findIndex((n,j)=>j>=f.i&&n[0]===t[0]&&n[2]===midi);
+  if(same>=0){[ns[f.i],ns[same]]=[ns[same],ns[f.i]];return}
+  for(let j=f.i+1;j<=f.i+3&&j<ns.length;j++)if(ns[j][2]===midi){f.miss+=j-f.i;f.i=j;return}
+}
+function followJump(bar){
+  const f=demo&&demo.follow;
+  if(!f||!f.notes||f.phase!=="wait")return;
+  freeNotes();f.i=Math.max(0,f.notes.findIndex(n=>n[0]>=bar*16));scoreRow=-1;followSay();
+}
 function followNext(){
   const f=demo.follow;
+  if(f.notes)return endDemo(false,"축하해요! 프렐류드를 끝까지 쳤어요. "+(f.miss?"건너뛴 음은 "+f.miss+"개예요.":"빠뜨린 음이 하나도 없어요!"));
   if(f.stage===FOLLOW_BARS)return endDemo(false,"축하해요! 바흐 평균율 첫 네 마디를 직접 쳤어요. 이제 전체를 들으면 더 잘 들릴 거예요.");
   stopTransport();freeNotes();
   if(++f.stage<FOLLOW_BARS)return followListen();
   followWait();
 }
-function followSkip(){demo.follow.phase==="listen"?followWait():followNext()}
+function followSkip(){
+  const f=demo.follow;
+  if(f.notes)return followJump(Math.min(34,Math.floor(f.notes[Math.min(f.i,f.notes.length-1)][0]/16)+1));
+  demo.follow.phase==="listen"?followWait():followNext()}
 function freeNotes(){sustained.forEach(finish);sustained=[]}
 function runBach(p){
   const pc=piece(),slow=pc.end-28;
@@ -941,7 +969,7 @@ function markNotes(on,row){
   row=Math.min(rows.length-1,row);
   if(row!==scoreRow&&row>=0){
     const view=$("scoreView"),a=view.getBoundingClientRect(),b=rows[row].getBoundingClientRect();
-    view.scrollTo({top:view.scrollTop+b.top-a.top-(view.clientHeight-b.height)/2,behavior:"smooth"});
+    view.scrollTo({top:view.scrollTop+b.top-a.top-(pc.full?6:(view.clientHeight-b.height)/2),behavior:"smooth"});
   }
   scoreRow=row;
 }
@@ -1413,6 +1441,13 @@ $("model").onchange=()=>{if(midi){release();connect()}$("model").blur()};
 $("demo").onclick=()=>{$("demo").blur();demo?endDemo():startDemo()};
 $("lesson").onclick=()=>{$("lesson").blur();demo?endDemo():startDemo("lesson")};
 for(const k in PIECES)$(k).onclick=()=>{$(k).blur();demo?endDemo():startDemo(k)};
+// 전체 쳐 보기에서 악보의 마디를 누르면 그 마디로 간다
+$("scoreView").onclick=e=>{
+  if(!piece()||!piece().full)return;
+  const i=[...document.querySelectorAll("#"+piece().view+" g.measure")].findIndex(m=>{
+    const b=m.getBoundingClientRect();return e.clientX>=b.left&&e.clientX<=b.right&&e.clientY>=b.top-8&&e.clientY<=b.bottom+8});
+  if(i>=0)followJump(i);
+};
 $("scoreClose").onclick=()=>{if(piece())endDemo();$("scoreBox").hidden=true};
 $("easy").onclick=()=>{$("easy").blur();setEasy(!S.easy)};
 $("cleanSound").onclick=()=>{
