@@ -13,6 +13,7 @@ Novation 런치패드와 런치키로 드럼·베이스·코드·멜로디를 �
 처음에는 쉬운 모드로 열립니다. 런치패드 프로에서는 ○(녹음), Undo(되돌리기), Session(재생/정지)과 오른쪽 트랙 버튼만 켜집니다.
 **연주 시범 보기**를 누르면 드럼, 베이스, 코드, 멜로디를 차례로 쌓는 과정을 1분 동안 보여 줍니다. 녹음해 둔 트랙은 시범이 끝나면 그대로 돌아옵니다.
 **따라 하기**는 깜빡이는 패드를 누를 때까지 기다려 주는 4단계 연습입니다. 단계마다 제 박자로 들려주며, ○를 누르면 다음으로 넘어갑니다.
+**바흐 인벤션 1번 듣기**는 악보를 보여 주며 양손 연주를 들려줍니다. 이때 패드는 왼쪽 아래 C2부터 반음씩 올라가는 건반이 되고, 파란색은 오른손, 주황색은 왼손입니다.
 아래에 적힌 나머지 기능은 화면의 **전체 기능 보기**를 누르면 쓸 수 있습니다.
 
 ## 패드 배치
@@ -55,3 +56,7 @@ Novation 런치패드와 런치키로 드럼·베이스·코드·멜로디를 �
 ## 피아노 소리 출처
 
 [Salamander Grand Piano V3](https://archive.org/details/SalamanderGrandPianoV3), Alexander Holm, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). 일부 음만 골라 6초로 줄이고 다시 압축했습니다.
+
+## 바흐 악보 출처
+
+인벤션 1번 BWV 772의 음 데이터와 악보 그림은 [Mutopia Project](https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=40)의 Jeff Covey 악보를 변환한 것이며, 이 부분은 [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)을 따릅니다. 악보 그림은 Verovio로 만들었습니다.
