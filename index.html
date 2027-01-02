@@ -363,7 +363,10 @@ function bendable(src){
   src.onended=()=>bendBus.disconnect(src.detune);
 }
 function setBend(v){if(ctx)bendNode.offset.setTargetAtTime(v*200,ctx.currentTime,.01);wheels["피치"]?.((v+1)/2)}
-function setMod(v){if(ctx)vibrato.gain.setTargetAtTime(v*45,ctx.currentTime,.02);wheels["모듈"]?.(v)}
+let modNow=0;
+function setMod(v){modNow=v;applyVibrato();wheels["모듈"]?.(v)}
+// 모듈 바퀴는 올린 자리에 그대로 있어서, 악보 곡을 치는 동안에는 떨림을 걸지 않는다. 끝나면 바퀴 위치대로 돌아온다
+function applyVibrato(){if(ctx)vibrato.gain.setTargetAtTime(piece()?0:modNow*45,ctx.currentTime,.02)}
 let pianoReady;
 const pianoNotes=[]; // {midi,buf,at} at은 앞쪽 무음을 건너뛴 시작 위치(초)
 function loadPiano(){
@@ -825,6 +828,7 @@ function endDemo(finished,text){
   say(text||(finished===true?"끝! 이번에는 따라 하기를 눌러 직접 쳐 보세요.":"멈췄어요."));
 }
 function demoView(){
+  applyVibrato();
   document.body.classList.toggle("demo",!!demo);
   const k=demo&&demo.kind;
   for(const[id,text]of[["demo","연주 시범 보기 (1분)"],["lesson","비트 만들기 따라 하기"],["hanlisten","듣기"],["hanon","양손으로 치기"],["hanright","오른손만"],["hanleft","왼손만"],["min","듣기"],["minlearn","따라 하기"],["minfull","멜로디 끝까지 쳐 보기 (왼손은 자동)"],["arab","듣기"],["arablearn","따라 하기"],["arabright","오른손만 (왼손은 자동)"],["arabfull","양손으로 전체"],["sona","듣기"],["sonalearn","따라 하기"],["sonaright","오른손만 (왼손은 자동)"],["sonafull","양손으로 전체"],["bach3","프렐류드 듣기"],["bach4","푸가 듣기"],["prel","첫 네 마디 따라 하기"],["full","전체 쳐 보기"],["bach1","1번 듣기"],["bach2","2번 듣기"]]){
